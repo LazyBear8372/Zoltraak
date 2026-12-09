@@ -1,6 +1,6 @@
 sourceSinkIdentifier:
-  agentCount: 1
-  agents:
+  llmCount: 1
+  llms:
     - vulnerabilityType: Intent
       provider: openai
       model: gpt-6.1-terra
