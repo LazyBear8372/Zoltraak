@@ -7,6 +7,8 @@ Zoltraak은 Android APK에서 취약점 후보를 찾고, 분석 근거를 검�
 ## Tech Stack
 
 언어 Java
+JDK 25
+Maven 3.10.2
 
 ## Architecture
 
