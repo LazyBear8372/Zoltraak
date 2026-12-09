@@ -1,0 +1,16 @@
+sourceSinkIdentifier:
+  agentCount: 1
+  agents:
+    - vulnerabilityType: Intent
+      provider: openai
+      model: gpt-6.1-terra
+      reasoningEffort: medium
+      apiKeyEnv: OPENAI_API_KEY
+
+verifier:
+  agentCount: 0
+  agents: []
+
+auditor:
+  agentCount: 0
+  agents: []
