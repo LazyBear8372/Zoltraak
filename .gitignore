@@ -13,6 +13,7 @@ local.properties
 *.log
 
 # Local settings and credentials
+/agents.yaml
 .env
 .env.*
 !.env.example

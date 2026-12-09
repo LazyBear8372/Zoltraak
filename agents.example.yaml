@@ -5,7 +5,7 @@ sourceSinkIdentifier:
       provider: openai
       model: gpt-6.1-terra
       reasoningEffort: medium
-      apiKeyEnv: OPENAI_API_KEY
+      apiKey: ""
 
 verifier:
   agentCount: 0
