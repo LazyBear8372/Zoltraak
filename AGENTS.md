@@ -1,0 +1,88 @@
+# Zoltraak
+
+## Project Overview
+
+Zoltraak은 Android APK에서 취약점 후보를 찾고, 분석 근거를 검증해 보고하는 AI 에이전트 기반 도구이다.
+
+## Tech Stack
+
+언어 Java
+
+## Architecture
+
+### Directory Architecture
+
+### System Architecture
+
+```mermaid
+flowchart TB
+ subgraph orchestration["오케스트레이션 프로그램"]
+        verifier["Verifier Agents"]
+        auditor["Auditor Agents"]
+        devices["실물 모바일 기기"]
+  end
+    apk["Android APK"] --> identifiers["SourceSinkIdentifier LLMs<br>"] & jadx["JADX"] & flowdroid["FlowDroid<br>"]
+    identifiers -- 취약점 유형별 source, sink 목록 --> flowdroid
+    flowdroid -- Jimple taint 경로 --> mapping["Jimple–Java 매핑"]
+    jadx -- "Java 코드와 mapping.json" --> mapping
+    verifier -- 검증 보고서 제공 --> auditor
+    mapping -- Jimple 경로와 Java 메서드 순차 전달 --> verifier
+    auditor -- 감사 완료 보고서 --> discord["Discord 웹훅"]
+    auditor -- 보완이 필요하면 재검증 요청 --> verifier
+    auditor -.필요 시 동적 검증 수행.-> devices
+    verifier -.필요 시 동적 검증 수행.-> devices
+```
+
+## Flow
+
+1. Source/Sink 판정: 취약점 유형별 전담 SourceSinkIdentifier LLM이 APK의 DEX 파일을 받아 source와 sink를 판정하고 FlowDroid 형식의 sink, source 목록을 만든다.
+2. 정적 분석: SourceSinkIdentifier LLM이 만들어주는 source, sink 목록 당 FlowDroid를 한 번 실행한다. 각 sink에서 source 방향으로 역추적하고, taint 경로를 얻는다.
+3. Jimple–Java 매핑: JADX의 `mapping.json`을 사용해 taint 경로의 Jimple 문장이 속한 메서드를 JADX로 디컴파일한 Java 메서드에 연결한다.
+4. 유형별 검증: 각 취약점 유형의 Verifier Agent에 Jimple taint 경로와 매핑한 Java 매서드를 제공한다. 한번에 모든 코드를 전달하는 것이 아니라 메서드 단위로 차례대로 제공한다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. 검증 에이전트는 판단과 근거를 보고서에 기록한다.
+5. 감사 및 재검증: Auditor Agent는 Verifier Agent가 만든 검증 보고서를 평가한다. 근거가 부족하면 요청 사항을 해당 검증 에이전트에 돌려보내고, 보완된 보고서를 다시 감사한다.
+6. 최종 보고서 전달: 감사가 완료된 최종 보고서를 Discord 웹훅으로 전송한다.
+
+## Orchestrator Program
+
+- FlowDroid가 만들어준 taint 경로를 알맞는 Verifier Agent에게 제공한다.
+- 검증 에이전트와 감사 에이전트 사이의 보고서 전달 및 재검증 요청을 프로그램 코드가 중계한다.
+- 여러 검증 에이전트가 공유하는 실물 기기의 할당, 대기, 반환을 관리한다. 한 기기는 한 번에 하나의 검증 작업에 할당한다.
+
+## Git Convention
+
+### 작업 흐름
+
+GitHub Flow: 마일스톤 선정 → Issue 생성 → 브랜치 분리 → 작업/검증/커밋 → PR → 검토 후 main 병합 -> branch 삭제
+
+- 이슈 하나당 브랜치 하나와 PR 하나를 기본으로 한다.
+- PR 본문에 `Closes #이슈번호`를 적어 병합 시 관련 이슈를 자동으로 닫는다.
+- 관련 이슈와 PR은 같은 마일스톤에 배정한다.
+- 마일스톤은 포함된 작업이 모두 완료되고 관련 PR이 병합된 후 닫는다.
+- PR 병합 후 로컬 main을 동기화하고, 병합된 작업 브랜치를 원격·로컬에서 삭제한다.
+- 독립적인 소규모 문서·개발 규칙 정비는 마일스톤 없이 진행할 수 있다.
+
+### 이슈·PR 제목 및 커밋
+
+이슈 제목, PR 제목, 커밋 메시지는 `<타입>: <한국어 작업 내용>` 형식으로 작성한다.
+파일명이나 구현 기술만 적기보다 무엇을 추가하거나 변경하는지 구체적으로 적는다.
+
+- feat: 새 기능 추가
+- fix: 버그 수정
+- docs: 문서 변경
+- refactor: 기능 변화 없는 구조 개선
+- chore: 빌드·설정·패키지 등 잡무
+- test: 테스트 추가·수정
+
+예: `docs: AGENTS.md 전환 및 개발 규칙 정비`
+
+### 브랜치 이름
+
+`<타입>/<이슈번호>-<짧은-영문-설명>` 형식을 사용한다.
+예: `docs/23-agents-guide`, `chore/24-server-readiness`
+
+### 마일스톤
+
+- 기능이나 개발 단계의 목표를 나타내는 한국어 이름을 사용한다.
+- 새 작업을 시작할 때 적절한 진행 중 마일스톤에 배정하고, 없으면 새로 만든다.
+- 이슈와 구현 PR을 함께 묶어 진행 상황과 완료 여부를 추적한다.
+- 목표와 포함 범위는 마일스톤 설명에 적고, 기한은 합의된 경우에만 설정한다.
