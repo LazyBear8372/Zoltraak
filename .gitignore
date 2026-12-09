@@ -1,0 +1,21 @@
+# Java and Android build output
+.gradle/
+build/
+target/
+/out/
+*.class
+local.properties
+
+# APK analysis inputs and generated files
+*.apk
+*.dex
+*.jimple
+*.log
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+.idea/
+*.iml
+.DS_Store
