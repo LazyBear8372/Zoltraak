@@ -1,14 +1,17 @@
 package io.github.lazybear8372.zoltraak;
 
+import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
 public final class Main {
-	private static final String USAGE = "Usage: Zoltraak [--apk <path>]";
+	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--api-jar <path>]...";
 
 	private Main() {
 	}
@@ -22,8 +25,15 @@ public final class Main {
 				throw new IllegalArgumentException("Copy agents.example.yaml to agents.yaml and set apiKey.");
 			}
 			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.load(configuration)) {
+				List<Path> apiJars = options.apiJars().isEmpty() ? List.of(findAndroidJar()) : options.apiJars();
+				ApkCandidateExtractor extractor = new ApkCandidateExtractor(apiJars);
 				System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n",
 					configured.identifiers().size(), apks.size());
+				for (Path apk : apks) {
+					var candidates = extractor.extract(apk);
+					System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
+						apk, candidates.externalCalls().size(), candidates.callbacks().size());
+				}
 			}
 		} catch (IOException | IllegalArgumentException failure) {
 			System.err.println(failure.getMessage());
@@ -33,6 +43,7 @@ public final class Main {
 
 	private static Options parseOptions(String[] args) {
 		Path apkPath = null;
+		List<Path> apiJars = new ArrayList<>();
 		for (int index = 0; index < args.length; index++) {
 			switch (args[index]) {
 				case "--apk" -> {
@@ -42,10 +53,39 @@ public final class Main {
 					index++;
 					apkPath = Path.of(args[index]);
 				}
+				case "--api-jar" -> {
+					if (index + 1 == args.length) {
+						throw new IllegalArgumentException(USAGE);
+					}
+					index++;
+					apiJars.add(Path.of(args[index]));
+				}
 				default -> throw new IllegalArgumentException(USAGE);
 			}
 		}
-		return new Options(apkPath);
+		return new Options(apkPath, List.copyOf(apiJars));
+	}
+
+	private static Path findAndroidJar() throws IOException {
+		String sdkLocation = System.getenv("ANDROID_HOME");
+		if (sdkLocation == null || sdkLocation.isBlank()) {
+			sdkLocation = System.getenv("ANDROID_SDK_ROOT");
+		}
+		Path sdk = sdkLocation == null || sdkLocation.isBlank()
+			? Path.of(System.getProperty("user.home"), "Android", "Sdk")
+			: Path.of(sdkLocation);
+		Path platforms = sdk.resolve("platforms");
+		String message = "No Android SDK platform found. Set ANDROID_HOME or pass --api-jar <android.jar>.";
+		if (!Files.isDirectory(platforms)) {
+			throw new IllegalArgumentException(message);
+		}
+		try (var directories = Files.list(platforms)) {
+			return directories.filter(path -> path.getFileName().toString().matches("android-[0-9]{1,8}"))
+				.filter(path -> Files.isRegularFile(path.resolve("android.jar")))
+				.max(Comparator.comparingInt(path -> Integer.parseInt(path.getFileName().toString().substring(8))))
+				.map(path -> path.resolve("android.jar"))
+				.orElseThrow(() -> new IllegalArgumentException(message));
+		}
 	}
 
 	private static List<Path> selectApks(Path apk) throws IOException {
@@ -73,6 +113,6 @@ public final class Main {
 		return name != null && name.toString().toLowerCase(Locale.ROOT).endsWith(".apk");
 	}
 
-	private record Options(Path apkPath) {
+	private record Options(Path apkPath, List<Path> apiJars) {
 	}
 }
