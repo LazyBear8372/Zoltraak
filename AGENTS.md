@@ -16,9 +16,12 @@ Maven 3.10.2
 
 ```text
 .
+├── agents.example.yaml
 ├── agents.yaml
 └── apks/
 ```
+
+`sourceSinkIdentifier.llms`의 `provider`에는 `openai`, `anthropic`(Claude), `google`(Gemini)을 지정한다. 각 항목의 `apiKey`에는 해당 제공자의 키를 입력한다. `reasoningEffort: default`를 쓰면 모델의 기본 추론 설정을 사용한다.
 
 ### System Architecture
 
