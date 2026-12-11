@@ -66,11 +66,6 @@ public final class SourceSinkIdentifiers implements AutoCloseable {
 			|| !(identifier.get("llms") instanceof List<?> entries)) {
 			throw new IllegalArgumentException("sourceSinkIdentifier.llms must be a YAML list.");
 		}
-		if (!(identifier.get("llmCount") instanceof Integer count) || count != entries.size()) {
-			throw new IllegalArgumentException(
-				"sourceSinkIdentifier.llmCount must match the length of llms."
-			);
-		}
 		return entries;
 	}
 
