@@ -23,6 +23,8 @@ Maven 3.10.2
 
 `sourceSinkIdentifier.llms`의 `provider`에는 `openai`, `anthropic`(Claude), `google`(Gemini)을 지정한다. 각 항목의 `apiKey`에는 해당 제공자의 키를 입력한다. `reasoningEffort: default`를 쓰면 모델의 기본 추론 설정을 사용한다.
 
+`--api-jar`로 콜백 선언을 읽을 JAR를 지정한다. Android SDK와 별도 라이브러리 JAR가 모두 필요하면 이 옵션을 각각 지정한다. 옵션을 생략하면 설치된 Android SDK에서 가장 높은 API 레벨의 `android.jar`를 사용한다.
+
 ### System Architecture
 
 ```mermaid
@@ -46,7 +48,7 @@ flowchart TB
 
 ## Flow
 
-1. Source/Sink 판정: 취약점 유형별 전담 SourceSinkIdentifier LLM이 APK의 DEX 파일을 받아 source와 sink를 판정하고 FlowDroid 형식의 sink, source 목록을 만든다.
+1. Source/Sink 판정: APK의 모든 DEX에서 번들 라이브러리를 포함해 외부 API 호출과 외부 API가 선언한 콜백의 구현을 추린다. 취약점 유형별 SourceSinkIdentifier LLM이 이 후보의 인자와 반환값을 분류해 FlowDroid용 source, sink 목록을 만든다.
 2. 정적 분석: SourceSinkIdentifier LLM이 만들어주는 source, sink 목록 당 FlowDroid를 한 번 실행한다. 각 sink에서 source 방향으로 역추적하고, taint 경로를 얻는다.
 3. Jimple–Java 매핑: JADX의 `mapping.json`을 사용해 taint 경로의 Jimple 문장이 속한 메서드를 JADX로 디컴파일한 Java 메서드에 연결한다.
 4. 유형별 검증: 각 취약점 유형의 Verifier Agent에 Jimple taint 경로와 매핑한 Java 매서드를 제공한다. 한번에 모든 코드를 전달하는 것이 아니라 메서드 단위로 차례대로 제공한다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. 검증 에이전트는 판단과 근거를 보고서에 기록한다.
