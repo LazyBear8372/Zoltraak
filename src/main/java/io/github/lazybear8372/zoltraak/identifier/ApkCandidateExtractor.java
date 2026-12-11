@@ -33,8 +33,8 @@ public final class ApkCandidateExtractor {
 	private static final Comparator<MethodSignature> SIGNATURE_ORDER = Comparator.comparing(MethodSignature::toString);
 	private final Map<String, ClassInfo> apiClasses;
 
-	public ApkCandidateExtractor(List<Path> apiJars) throws IOException {
-		apiClasses = readApiClasses(apiJars);
+	public ApkCandidateExtractor(Path androidJar) throws IOException {
+		apiClasses = readApiClasses(androidJar);
 	}
 
 	public ApkCandidates extract(Path apk) throws IOException {
@@ -133,35 +133,33 @@ public final class ApkCandidateExtractor {
 		} while (offset < data.length);
 	}
 
-	private static Map<String, ClassInfo> readApiClasses(List<Path> apiJars) throws IOException {
+	private static Map<String, ClassInfo> readApiClasses(Path androidJar) throws IOException {
 		Map<String, ClassInfo> classes = new HashMap<>();
 		ClassFile parser = ClassFile.of();
-		for (Path path : apiJars) {
-			try (JarFile jar = new JarFile(path.toFile())) {
-				var entries = jar.entries();
-				while (entries.hasMoreElements()) {
-					var entry = entries.nextElement();
-					String name = entry.getName();
-					if (!name.endsWith(".class") || name.startsWith("META-INF/") || name.equals("module-info.class")) {
-						continue;
-					}
-					try (var input = jar.getInputStream(entry)) {
-						var type = parser.parse(input.readAllBytes());
-						Map<MethodId, Integer> methods = new HashMap<>();
-						for (var method : type.methods()) {
-							var key = new MethodId(method.methodName().stringValue(), method.methodType().stringValue());
-							methods.put(key, method.flags().flagsMask());
-						}
-						classes.putIfAbsent(descriptorOf(type.thisClass()), new ClassInfo(
-							type.superclass().map(ApkCandidateExtractor::descriptorOf).orElse(null),
-							type.interfaces().stream().map(ApkCandidateExtractor::descriptorOf).toList(),
-							methods
-						));
-					}
+		try (JarFile jar = new JarFile(androidJar.toFile())) {
+			var entries = jar.entries();
+			while (entries.hasMoreElements()) {
+				var entry = entries.nextElement();
+				String name = entry.getName();
+				if (!name.endsWith(".class") || name.startsWith("META-INF/") || name.equals("module-info.class")) {
+					continue;
 				}
-			} catch (IllegalArgumentException failure) {
-				throw new IOException("Invalid class in API JAR " + path, failure);
+				try (var input = jar.getInputStream(entry)) {
+					var type = parser.parse(input.readAllBytes());
+					Map<MethodId, Integer> methods = new HashMap<>();
+					for (var method : type.methods()) {
+						var key = new MethodId(method.methodName().stringValue(), method.methodType().stringValue());
+						methods.put(key, method.flags().flagsMask());
+					}
+					classes.putIfAbsent(descriptorOf(type.thisClass()), new ClassInfo(
+						type.superclass().map(ApkCandidateExtractor::descriptorOf).orElse(null),
+						type.interfaces().stream().map(ApkCandidateExtractor::descriptorOf).toList(),
+						methods
+					));
+				}
 			}
+		} catch (IllegalArgumentException failure) {
+			throw new IOException("Invalid class in Android SDK JAR " + androidJar, failure);
 		}
 		return Map.copyOf(classes);
 	}

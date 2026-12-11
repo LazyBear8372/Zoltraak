@@ -1,17 +1,17 @@
 package io.github.lazybear8372.zoltraak;
 
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
+import io.github.lazybear8372.zoltraak.identifier.FlowDroidSourceSinkXml;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
 public final class Main {
-	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--api-jar <path>]...";
+	private static final String USAGE = "Usage: Zoltraak [--apk <path>]";
 
 	private Main() {
 	}
@@ -25,14 +25,27 @@ public final class Main {
 				throw new IllegalArgumentException("Copy agents.example.yaml to agents.yaml and set apiKey.");
 			}
 			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.load(configuration)) {
-				List<Path> apiJars = options.apiJars().isEmpty() ? List.of(findAndroidJar()) : options.apiJars();
-				ApkCandidateExtractor extractor = new ApkCandidateExtractor(apiJars);
+				ApkCandidateExtractor extractor = new ApkCandidateExtractor(findAndroidJar());
+				Path outputRoot = Path.of("target", "source-sinks");
+				Files.createDirectories(outputRoot);
+				Path runDirectory = Files.createTempDirectory(outputRoot, "run-");
 				System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n",
 					configured.identifiers().size(), apks.size());
 				for (Path apk : apks) {
 					var candidates = extractor.extract(apk);
 					System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
 						apk, candidates.externalCalls().size(), candidates.callbacks().size());
+					for (int index = 0; index < configured.identifiers().size(); index++) {
+						var identifier = configured.identifiers().get(index);
+						var batches = identifier.classify(candidates);
+						Path xml = runDirectory.resolve(apk.getFileName()).resolve("identifier-" + (index + 1) + ".xml");
+						boolean written = FlowDroidSourceSinkXml.write(xml, batches);
+						for (var batch : batches) {
+							System.out.printf("[%s, %s] %s%n", apk, identifier.vulnerabilityType(), batch.text());
+						}
+						System.out.printf("[%s, %s] %s%n", apk, identifier.vulnerabilityType(),
+							written ? "FlowDroid XML: " + xml : "No source or sink positions to export.");
+					}
 				}
 			}
 		} catch (IOException | IllegalArgumentException failure) {
@@ -43,7 +56,6 @@ public final class Main {
 
 	private static Options parseOptions(String[] args) {
 		Path apkPath = null;
-		List<Path> apiJars = new ArrayList<>();
 		for (int index = 0; index < args.length; index++) {
 			switch (args[index]) {
 				case "--apk" -> {
@@ -53,17 +65,10 @@ public final class Main {
 					index++;
 					apkPath = Path.of(args[index]);
 				}
-				case "--api-jar" -> {
-					if (index + 1 == args.length) {
-						throw new IllegalArgumentException(USAGE);
-					}
-					index++;
-					apiJars.add(Path.of(args[index]));
-				}
 				default -> throw new IllegalArgumentException(USAGE);
 			}
 		}
-		return new Options(apkPath, List.copyOf(apiJars));
+		return new Options(apkPath);
 	}
 
 	private static Path findAndroidJar() throws IOException {
@@ -75,7 +80,7 @@ public final class Main {
 			? Path.of(System.getProperty("user.home"), "Android", "Sdk")
 			: Path.of(sdkLocation);
 		Path platforms = sdk.resolve("platforms");
-		String message = "No Android SDK platform found. Set ANDROID_HOME or pass --api-jar <android.jar>.";
+		String message = "No Android SDK platform found. Install an SDK platform and set ANDROID_HOME to the SDK path.";
 		if (!Files.isDirectory(platforms)) {
 			throw new IllegalArgumentException(message);
 		}
@@ -113,6 +118,6 @@ public final class Main {
 		return name != null && name.toString().toLowerCase(Locale.ROOT).endsWith(".apk");
 	}
 
-	private record Options(Path apkPath, List<Path> apiJars) {
+	private record Options(Path apkPath) {
 	}
 }

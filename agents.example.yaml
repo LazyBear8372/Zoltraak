@@ -1,5 +1,4 @@
 sourceSinkIdentifier:
-  llmCount: 1
   llms:
     - vulnerabilityType: Intent
       provider: openai
@@ -8,9 +7,7 @@ sourceSinkIdentifier:
       apiKey: ""
 
 verifier:
-  agentCount: 0
   agents: []
 
 auditor:
-  agentCount: 0
   agents: []

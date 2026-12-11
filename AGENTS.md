@@ -16,14 +16,33 @@ Maven 3.10.2
 
 ```text
 .
+├── AGENTS.md
+├── pom.xml
+├── mvnw
+├── mvnw.cmd
 ├── agents.example.yaml
 ├── agents.yaml
-└── apks/
+├── apks/
+├── config/
+│   └── checkstyle/
+│       └── checkstyle.xml
+├── src/main/java/io/github/lazybear8372/zoltraak/
+│   ├── Main.java
+│   └── identifier/
+│       ├── AGENTS.md
+│       ├── ApkCandidateExtractor.java
+│       ├── ApkCandidates.java
+│       ├── FlowDroidSourceSinkXml.java
+│       ├── IdentifierClient.java
+│       ├── IdentifierPrompt.java
+│       ├── SourceSinkIdentifier.java
+│       └── SourceSinkIdentifiers.java
+└── target/
+    └── source-sinks/
+        └── run-<실행 ID>/
+            └── <APK 파일명>/
+                └── identifier-<설정 순번>.xml
 ```
-
-`sourceSinkIdentifier.llms`의 `provider`에는 `openai`, `anthropic`(Claude), `google`(Gemini)을 지정한다. 각 항목의 `apiKey`에는 해당 제공자의 키를 입력한다. `reasoningEffort: default`를 쓰면 모델의 기본 추론 설정을 사용한다.
-
-`--api-jar`로 콜백 선언을 읽을 JAR를 지정한다. Android SDK와 별도 라이브러리 JAR가 모두 필요하면 이 옵션을 각각 지정한다. 옵션을 생략하면 설치된 Android SDK에서 가장 높은 API 레벨의 `android.jar`를 사용한다.
 
 ### System Architecture
 

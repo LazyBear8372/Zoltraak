@@ -5,7 +5,9 @@ import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.OutputConfig;
 import com.google.genai.Client;
+import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
+import com.google.genai.types.Part;
 import com.google.genai.types.ThinkingConfig;
 import com.google.genai.types.ThinkingLevel;
 import com.openai.models.Reasoning;
@@ -14,6 +16,7 @@ import com.openai.models.responses.ResponseCreateParams;
 import com.openai.responses.OpenAIResponsesClient;
 import com.openai.responses.okhttp.OpenAIResponsesOkHttpClient;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 public sealed interface IdentifierClient extends AutoCloseable {
 	static IdentifierClient create(String provider, String apiKey, String location) {
@@ -26,6 +29,8 @@ public sealed interface IdentifierClient extends AutoCloseable {
 	}
 
 	boolean supportsReasoningEffort(String effort);
+
+	String classify(String model, String effort, String instructions, String input);
 
 	@Override
 	void close();
@@ -42,6 +47,17 @@ public sealed interface IdentifierClient extends AutoCloseable {
 				request.reasoning(Reasoning.builder().effort(ReasoningEffort.of(effort)).build());
 			}
 			return request;
+		}
+
+		@Override
+		public String classify(String model, String effort, String instructions, String input) {
+			var request = requestBuilder(model, effort).instructions(instructions).input(input).store(false).build();
+			return sdk.responses().create(request).outputOrThrow().stream()
+				.flatMap(item -> item.message().stream())
+				.flatMap(message -> message.contentOrThrow().stream())
+				.flatMap(content -> content.outputText().stream())
+				.flatMap(text -> text.text().stream())
+				.collect(Collectors.joining());
 		}
 
 		@Override
@@ -62,6 +78,19 @@ public sealed interface IdentifierClient extends AutoCloseable {
 				request.outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.of(effort)).build());
 			}
 			return request;
+		}
+
+		@Override
+		public String classify(String model, String effort, String instructions, String input) {
+			var request = requestBuilder(model, effort)
+				.system(instructions)
+				.addUserMessage(input)
+				.maxTokens(8192)
+				.build();
+			return sdk.messages().create(request).content().stream()
+				.flatMap(content -> content.text().stream())
+				.map(block -> block.text())
+				.collect(Collectors.joining());
 		}
 
 		@Override
@@ -86,6 +115,15 @@ public sealed interface IdentifierClient extends AutoCloseable {
 				request.thinkingConfig(ThinkingConfig.builder().thinkingLevel(thinkingLevel(effort)));
 			}
 			return request;
+		}
+
+		@Override
+		public String classify(String model, String effort, String instructions, String input) {
+			var config = requestBuilder(effort)
+				.systemInstruction(Content.fromParts(Part.fromText(instructions)))
+				.responseMimeType("application/json")
+				.build();
+			return sdk.models.generateContent(model, input, config).text();
 		}
 
 		@Override
