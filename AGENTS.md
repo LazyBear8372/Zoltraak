@@ -14,6 +14,12 @@ Maven 3.10.2
 
 ### Directory Architecture
 
+```text
+.
+├── agents.yaml
+└── apks/
+```
+
 ### System Architecture
 
 ```mermaid
