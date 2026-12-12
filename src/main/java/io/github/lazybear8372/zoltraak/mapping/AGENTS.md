@@ -8,7 +8,7 @@
 
 ## 슬라이스 보고서
 
-- `JavaMethodSlices`는 각 `identifier-<설정 순번>.taint-paths.json` 옆에 `identifier-<설정 순번>.java-slices.json`을 쓴다. 한 APK를 처리할 때 여러 Identifier가 같은 디컴파일 결과를 사용한다. 보고서에는 `apk`, `jadxVersion`, `vulnerabilityType`, `taintPaths`, `flows`가 들어간다.
+- 매핑은 `TaintPaths`를 받아 `JavaMethodSlices.Report` 객체를 반환한다. `JadxMcpServer.mapSlices`는 서버의 메서드 인덱스로 매핑한다. 실행 진입점은 각 `identifier-<설정 순번>.taint-paths.json` 옆에 `identifier-<설정 순번>.java-slices.json`을 쓴다. 보고서에는 `apk`, `jadxVersion`, `vulnerabilityType`, `taintPaths`, `flows`가 들어간다.
 - `flows[i]` 하나는 taint 경로 하나이며, Verifier 세션 배정 단위다. `slices[]`는 source → sink 순서를 따른다. 같은 메서드의 연속 노드는 `steps[]`에 묶고, `A → B → A`처럼 다시 방문하면 각각의 방문을 별도 슬라이스로 남긴다. `steps[]`에는 원래 Jimple 문장과 반복 노드를 그대로 보존한다.
 - `MAPPED` 슬라이스의 `javaMethod`에는 JADX 표시 이름인 `className`, 원래 클래스명인 `originalClassName`, 메서드명과 DEX 디스크립터를 합친 `signature`가 들어간다. Java 본문은 MCP로 조회한다.
 - 매핑하지 못한 슬라이스는 `javaMethod: null`과 함께 `steps`를 보존한다. `status`는 `MISSING_SIGNATURE`, `INVALID_SIGNATURE`, `NOT_FOUND`, `AMBIGUOUS`, `NO_JAVA_CODE` 중 해당 사유를 기록한다. 빈 경로의 `slices`는 빈 배열이다.

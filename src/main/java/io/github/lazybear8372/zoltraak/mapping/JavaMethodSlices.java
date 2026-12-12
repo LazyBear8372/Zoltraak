@@ -25,7 +25,7 @@ public final class JavaMethodSlices {
 			var index = new JadxMethodIndex(jadx.sources());
 			var outputs = new ArrayList<Path>();
 			for (var input : inputs.entrySet()) {
-				outputs.add(writeReport(apk, input.getKey(), input.getValue(), index));
+				outputs.add(writeReport(map(apk, input.getKey(), input.getValue(), index)));
 			}
 			return List.copyOf(outputs);
 		}
@@ -33,28 +33,32 @@ public final class JavaMethodSlices {
 
 	public static Path write(Path apk, Path input, TaintPaths taintPaths) throws IOException {
 		try (var jadx = JadxOutput.decompile(apk)) {
-			return writeReport(apk, input, taintPaths, new JadxMethodIndex(jadx.sources()));
+			return writeReport(map(apk, input, taintPaths, new JadxMethodIndex(jadx.sources())));
 		}
 	}
 
-	static Path writeReport(Path apk, Path input, TaintPaths taintPaths, JadxMethodIndex index) throws IOException {
+	static Report map(Path apk, Path input, TaintPaths taintPaths, JadxMethodIndex index) throws IOException {
 		Path recordedApk = Path.of(taintPaths.apk());
 		if (Files.isRegularFile(recordedApk) && !Files.isSameFile(recordedApk, apk)
 			&& Files.mismatch(recordedApk, apk) >= 0) {
 			throw new IOException("The selected APK does not match the taint report APK: " + recordedApk);
 		}
+		var flows = new ArrayList<Flow>();
+		for (var flow : taintPaths.flows()) {
+			flows.add(new Flow(flow.source(), flow.sink(), slice(flow.path(), index)));
+		}
+		return new Report(apk.toString(), JadxOutput.version(), taintPaths.vulnerabilityType(), input.toString(), flows);
+	}
+
+	public static Path writeReport(Report report) throws IOException {
+		Path input = Path.of(report.taintPaths());
 		String name = input.getFileName().toString();
 		if (!name.endsWith(TAINT_PATHS_SUFFIX)) {
 			throw new IllegalArgumentException("Expected a taint-paths.json report: " + input);
 		}
 		String prefix = name.substring(0, name.length() - TAINT_PATHS_SUFFIX.length());
 		Path output = input.resolveSibling(prefix + "java-slices.json");
-		var flows = new ArrayList<Flow>();
-		for (var flow : taintPaths.flows()) {
-			flows.add(new Flow(flow.source(), flow.sink(), slice(flow.path(), index)));
-		}
-		JsonReports.write(output, new Report(apk.toString(), JadxOutput.version(), taintPaths.vulnerabilityType(),
-			input.toString(), flows));
+		JsonReports.write(output, report);
 		return output;
 	}
 
@@ -88,5 +92,8 @@ public final class JavaMethodSlices {
 	}
 
 	public record Report(String apk, String jadxVersion, String vulnerabilityType, String taintPaths, List<Flow> flows) {
+		public Report {
+			flows = List.copyOf(flows);
+		}
 	}
 }
