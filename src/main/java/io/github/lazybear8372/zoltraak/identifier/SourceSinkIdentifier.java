@@ -6,13 +6,14 @@ import java.util.List;
 
 public record SourceSinkIdentifier(
 	String vulnerabilityType,
+	String additionalPrompt,
 	String model,
 	String reasoningEffort,
 	IdentifierClient client
 ) {
 	public List<BatchResponse> classify(ApkCandidates candidates) throws IOException {
 		List<BatchResponse> responses = new ArrayList<>();
-		for (IdentifierPrompt prompt : IdentifierPrompt.batches(vulnerabilityType, candidates)) {
+		for (IdentifierPrompt prompt : IdentifierPrompt.batches(vulnerabilityType, additionalPrompt, candidates)) {
 			int batch = responses.size() + 1;
 			String input = prompt.input();
 			String response;

@@ -1,6 +1,9 @@
 sourceSinkIdentifier:
   llms:
     - vulnerabilityType: Intent
+      additionalPrompt: |-
+        additional prompt1
+        additional prompt2
       provider: openai
       model: gpt-6.1-terra
       reasoningEffort: medium
