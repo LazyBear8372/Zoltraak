@@ -9,6 +9,8 @@ Zoltraak은 Android APK에서 취약점 후보를 찾고, 분석 근거를 검�
 언어 Java
 JDK 25
 Maven 3.10.2
+FlowDroid 2.15.1
+JADX 1.5.7
 
 ## Architecture
 
@@ -30,6 +32,9 @@ Maven 3.10.2
 │   ├── Main.java
 │   ├── flowdroid/
 │   │   └── FlowDroidAnalysis.java
+│   ├── mapping/
+│   │   ├── JavaMethodSlices.java
+│   │   └── JadxMcpServer.java
 │   └── identifier/
 │       ├── AGENTS.md
 │       ├── ApkCandidateExtractor.java
@@ -44,7 +49,8 @@ Maven 3.10.2
         └── run-<실행 ID>/
             └── <APK 파일명>/
                 ├── identifier-<설정 순번>.xml
-                └── identifier-<설정 순번>.taint-paths.json
+                ├── identifier-<설정 순번>.taint-paths.json
+                └── identifier-<설정 순번>.java-slices.json
 ```
 
 ### System Architecture
@@ -59,9 +65,11 @@ flowchart TB
     apk["Android APK"] --> identifiers["SourceSinkIdentifier LLMs<br>"] & jadx["JADX"] & flowdroid["FlowDroid<br>"]
     identifiers -- 취약점 유형별 source, sink 목록 --> flowdroid
     flowdroid -- Jimple taint 경로 --> mapping["Jimple–Java 매핑"]
-    jadx -- "Java 코드와 mapping.json" --> mapping
+    jadx -- "mapping.json" --> mapping
+    jadx -- 디컴파일 결과 --> mcp["공유 JADX MCP"]
     verifier -- 검증 보고서 제공 --> auditor
-    mapping -- Jimple 경로와 Java 메서드 순차 전달 --> verifier
+    mapping -- Jimple 경로와 메서드 식별자 전달 --> verifier
+    mcp -- 요청한 Java 메서드 본문 반환 --> verifier
     auditor -- 감사 완료 보고서 --> discord["Discord 웹훅"]
     auditor -- 보완이 필요하면 재검증 요청 --> verifier
     auditor -.필요 시 동적 검증 수행.-> devices
@@ -72,10 +80,18 @@ flowchart TB
 
 1. Source/Sink 판정: APK의 모든 DEX에서 번들 라이브러리를 포함해 외부 API 호출과 외부 API가 선언한 콜백의 구현을 추린다. 취약점 유형별 SourceSinkIdentifier LLM이 이 후보의 인자와 반환값을 분류해 FlowDroid용 source, sink 목록을 만든다.
 2. 정적 분석: Identifier가 생성한 Source/Sink XML마다 FlowDroid를 한 번 실행한다. 기본 라이브러리 요약을 사용해 각 source에서 sink 방향으로 정방향 추적하고, 연결된 Jimple 경로를 복원한다.
-3. Jimple–Java 매핑: JADX의 `mapping.json`을 사용해 taint 경로의 Jimple 문장이 속한 메서드를 JADX로 디컴파일한 Java 메서드에 연결한다.
-4. 유형별 검증: 각 취약점 유형의 Verifier Agent에 Jimple taint 경로와 매핑한 Java 매서드를 제공한다. 한번에 모든 코드를 전달하는 것이 아니라 메서드 단위로 차례대로 제공한다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. 검증 에이전트는 판단과 근거를 보고서에 기록한다.
+3. Jimple–Java 매핑: JADX의 `mapping.json`에 있는 원래 클래스명과 DEX 메서드 시그니처로 Jimple 문장이 속한 Java 메서드를 찾는다. APK당 한 번 디컴파일하고 매핑을 `identifier-<설정 순번>.java-slices.json`에 저장한다.
+4. 유형별 검증: Verifier 세션 하나에 Jimple taint 경로 하나를 배정한다. 같은 APK를 보는 Verifier는 JADX MCP 서버 하나를 공유하고, 각 메서드의 Java 본문을 필요할 때 JADX MCP 서버에 요청하여 읽는다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. 검증 에이전트는 판단과 근거를 보고서에 기록한다.
 5. 감사 및 재검증: Auditor Agent는 Verifier Agent가 만든 검증 보고서를 평가한다. 근거가 부족하면 요청 사항을 해당 검증 에이전트에 돌려보내고, 보완된 보고서를 다시 감사한다.
 6. 최종 보고서 전달: 감사가 완료된 최종 보고서를 Discord 웹훅으로 전송한다.
+7. 다음 APK 진행: 한 APK에 대한 작업이 종료되면 다음 APK에 대해 같은 flow를 진행한다. 한 APK에 대한 모든 작업이 종료되어야 다음 APK를 진행한다.
+
+## Options
+
+옵션 없이 실행하면 `apks/`의 APK를 파일명 순서대로 하나씩 처리한다.
+
+- `--apk <APK 경로>`로 APK 하나를 지정한다. `apks/` 밖의 APK를 처리할 때 사용한다.
+- `--taint-paths <taint path json>`로 기존 FlowDroid의 `*.taint-paths.json`을 다시 매핑해 같은 디렉터리에 `*.java-slices.json`을 생성한다.
 
 ## Orchestrator Program
 

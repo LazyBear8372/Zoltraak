@@ -1,11 +1,12 @@
 package io.github.lazybear8372.zoltraak.flowdroid;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.lazybear8372.zoltraak.JsonReports;
+import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths.Endpoint;
+import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths.PathStep;
+import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths.TaintFlow;
 import java.io.IOException;
 import java.net.URISyntaxException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -21,7 +22,6 @@ import soot.jimple.infoflow.solver.cfg.IInfoflowCFG;
 import soot.jimple.infoflow.sourcesSinks.definitions.MethodSourceSinkDefinition;
 
 public final class FlowDroidAnalysis {
-	private static final ObjectMapper JSON = new ObjectMapper();
 	private final Path androidJar;
 
 	public FlowDroidAnalysis(Path androidJar) {
@@ -63,8 +63,8 @@ public final class FlowDroidAnalysis {
 				+ " (termination state " + results.getTerminationState() + ").");
 		}
 
-		var report = new Report(apk.toString(), vulnerabilityType, sourceSinkXml.toString(), List.copyOf(flows));
-		writeReport(output, report);
+		var report = new TaintPaths(apk.toString(), vulnerabilityType, sourceSinkXml.toString(), flows);
+		JsonReports.write(output, report);
 		return flows.size();
 	}
 
@@ -91,27 +91,5 @@ public final class FlowDroidAnalysis {
 	private static PathStep toStep(IInfoflowCFG cfg, Stmt statement) {
 		var method = cfg == null ? null : cfg.getMethodOf(statement);
 		return new PathStep(method == null ? null : method.getSignature(), statement.toString());
-	}
-
-	private static void writeReport(Path output, Report report) throws IOException {
-		Path temporary = Files.createTempFile(output.toAbsolutePath().getParent(), ".taint-paths-", ".tmp");
-		try {
-			JSON.writerWithDefaultPrettyPrinter().writeValue(temporary.toFile(), report);
-			Files.move(temporary, output, StandardCopyOption.ATOMIC_MOVE);
-		} finally {
-			Files.deleteIfExists(temporary);
-		}
-	}
-
-	private record Report(String apk, String vulnerabilityType, String sourceSinkXml, List<TaintFlow> flows) {
-	}
-
-	private record TaintFlow(Endpoint source, Endpoint sink, List<PathStep> path) {
-	}
-
-	private record Endpoint(String methodSignature, PathStep statement) {
-	}
-
-	private record PathStep(String methodSignature, String jimple) {
 	}
 }
