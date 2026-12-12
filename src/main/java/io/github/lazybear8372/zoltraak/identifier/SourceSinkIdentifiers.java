@@ -80,6 +80,7 @@ public final class SourceSinkIdentifiers implements AutoCloseable {
 
 		String provider = requiredText(entry, "provider", location);
 		String vulnerabilityType = requiredText(entry, "vulnerabilityType", location);
+		String additionalPrompt = optionalText(entry, "additionalPrompt", location);
 		String model = requiredText(entry, "model", location);
 		String effort = requiredText(entry, "reasoningEffort", location);
 		String apiKey = requiredText(entry, "apiKey", location);
@@ -90,7 +91,7 @@ public final class SourceSinkIdentifiers implements AutoCloseable {
 		if (!client.supportsReasoningEffort(effort)) {
 			throw new IllegalArgumentException(location + ".reasoningEffort is unsupported for " + provider + ".");
 		}
-		return new SourceSinkIdentifier(vulnerabilityType, model, effort, client);
+		return new SourceSinkIdentifier(vulnerabilityType, additionalPrompt, model, effort, client);
 	}
 
 	private static String requiredText(Map<?, ?> entry, String name, String location) {
@@ -98,6 +99,17 @@ public final class SourceSinkIdentifiers implements AutoCloseable {
 			return value;
 		}
 		throw new IllegalArgumentException(location + "." + name + " must be a non-empty string.");
+	}
+
+	private static String optionalText(Map<?, ?> entry, String name, String location) {
+		Object value = entry.get(name);
+		if (value == null) {
+			return "";
+		}
+		if (value instanceof String text) {
+			return text;
+		}
+		throw new IllegalArgumentException(location + "." + name + " must be a string.");
 	}
 
 	private record ClientKey(String provider, String apiKey) {

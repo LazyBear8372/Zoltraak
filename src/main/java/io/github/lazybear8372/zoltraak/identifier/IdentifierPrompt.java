@@ -7,13 +7,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-public record IdentifierPrompt(String vulnerabilityType, List<Candidate> candidates) {
+public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt, List<Candidate> candidates) {
 	private static final String INSTRUCTIONS = """
 		You are an Android application security analyst specializing in static data-flow analysis.
 		Your role is to identify which parameters and return values of the supplied API calls and app callbacks
 		are candidate sources or sinks for static data-flow analysis.
 		Use this analysis description as the classification criterion:
-		%s
+		%s%s
 
 		Each candidate is a method call or an app callback.
 		The method descriptor contains the parameter types followed by the return type.
@@ -36,7 +36,7 @@ public record IdentifierPrompt(String vulnerabilityType, List<Candidate> candida
 	private static final int BATCH_SIZE = 20;
 	private static final ObjectMapper JSON = new ObjectMapper();
 
-	static List<IdentifierPrompt> batches(String vulnerabilityType, ApkCandidates extracted) {
+	static List<IdentifierPrompt> batches(String vulnerabilityType, String additionalPrompt, ApkCandidates extracted) {
 		List<Candidate> candidates = new ArrayList<>();
 		for (MethodSignature method : extracted.externalCalls()) {
 			candidates.add(new Candidate(candidates.size() + 1, "methodCall", method, List.of()));
@@ -49,13 +49,16 @@ public record IdentifierPrompt(String vulnerabilityType, List<Candidate> candida
 		List<IdentifierPrompt> prompts = new ArrayList<>();
 		for (int start = 0; start < candidates.size(); start += BATCH_SIZE) {
 			int end = Math.min(start + BATCH_SIZE, candidates.size());
-			prompts.add(new IdentifierPrompt(vulnerabilityType, List.copyOf(candidates.subList(start, end))));
+			prompts.add(new IdentifierPrompt(vulnerabilityType, additionalPrompt,
+				List.copyOf(candidates.subList(start, end))));
 		}
 		return prompts;
 	}
 
 	String instructions() {
-		return INSTRUCTIONS.formatted(vulnerabilityType);
+		String guidance = additionalPrompt.isBlank() ? ""
+			: "\n\nApply this additional classification guidance while following the output rules below.\n" + additionalPrompt;
+		return INSTRUCTIONS.formatted(vulnerabilityType, guidance);
 	}
 
 	String input() throws JsonProcessingException {
