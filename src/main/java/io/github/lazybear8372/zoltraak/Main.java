@@ -10,8 +10,8 @@ import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -45,7 +45,7 @@ public final class Main {
 				for (Path apk : apks) {
 					var candidates = extractor.extract(apk);
 					Path apkOutput = runDirectory.resolve(apk.getFileName());
-					var reports = new ArrayList<Path>();
+					var reports = new LinkedHashMap<Path, TaintPaths>();
 					System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
 						apk, candidates.externalCalls().size(), candidates.callbacks().size());
 					for (int index = 0; index < configured.identifiers().size(); index++) {
@@ -61,10 +61,11 @@ public final class Main {
 							definitions.isPresent() ? "FlowDroid XML: " + xml : "No source or sink positions to export.");
 						if (definitions.isPresent()) {
 							Path report = apkOutput.resolve(outputName + ".taint-paths.json");
-							int flowCount = flowDroid.analyze(apk, definitions.get(), xml, identifier.vulnerabilityType(), report);
-							reports.add(report);
+							var taintPaths = flowDroid.analyze(apk, definitions.get(), xml, identifier.vulnerabilityType());
+							JsonReports.write(report, taintPaths);
+							reports.put(report, taintPaths);
 							System.out.printf("[%s, %s] FlowDroid reported %d flow(s): %s%n",
-								apk, identifier.vulnerabilityType(), flowCount, report);
+								apk, identifier.vulnerabilityType(), taintPaths.flows().size(), report);
 						}
 					}
 					for (Path output : JavaMethodSlices.write(apk, reports)) {

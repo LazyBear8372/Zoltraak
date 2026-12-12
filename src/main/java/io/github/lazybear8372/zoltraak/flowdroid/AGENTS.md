@@ -12,5 +12,5 @@
 
 ## 경로 복원과 출력
 
-- `PathReconstructionMode.Precise`로 Jimple 경로를 복원해 XML 옆의 `identifier-<설정 순번>.taint-paths.json`에 저장한다. JSON의 `path`는 데이터가 흐르는 `source → sink` 순서이며, 각 항목에는 Jimple 문장과 소속 메서드 시그니처를 기록한다.
+- `PathReconstructionMode.Precise`로 복원한 Jimple 경로를 `TaintPaths` 객체로 매핑에 넘긴다. 실행 진입점은 같은 결과를 XML 옆의 `identifier-<설정 순번>.taint-paths.json`에 저장한다. `path`는 데이터가 흐르는 `source → sink` 순서이며, 각 항목에는 Jimple 문장과 소속 메서드 시그니처를 기록한다.
 - `pathAgnosticResults=false`로 동일한 source–sink 쌍의 경로 변형을 보존한다. 같은 Jimple 문장이 다른 taint 상태에서 반복 기록될 수 있으므로 한 쌍에서 여러 복원 경로가 나올 수 있다.
