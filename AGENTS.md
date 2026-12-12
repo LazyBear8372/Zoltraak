@@ -28,6 +28,8 @@ Maven 3.10.2
 │       └── checkstyle.xml
 ├── src/main/java/io/github/lazybear8372/zoltraak/
 │   ├── Main.java
+│   ├── flowdroid/
+│   │   └── FlowDroidAnalysis.java
 │   └── identifier/
 │       ├── AGENTS.md
 │       ├── ApkCandidateExtractor.java
@@ -41,7 +43,8 @@ Maven 3.10.2
     └── source-sinks/
         └── run-<실행 ID>/
             └── <APK 파일명>/
-                └── identifier-<설정 순번>.xml
+                ├── identifier-<설정 순번>.xml
+                └── identifier-<설정 순번>.taint-paths.json
 ```
 
 ### System Architecture
@@ -68,7 +71,7 @@ flowchart TB
 ## Flow
 
 1. Source/Sink 판정: APK의 모든 DEX에서 번들 라이브러리를 포함해 외부 API 호출과 외부 API가 선언한 콜백의 구현을 추린다. 취약점 유형별 SourceSinkIdentifier LLM이 이 후보의 인자와 반환값을 분류해 FlowDroid용 source, sink 목록을 만든다.
-2. 정적 분석: SourceSinkIdentifier LLM이 만들어주는 source, sink 목록 당 FlowDroid를 한 번 실행한다. 각 sink에서 source 방향으로 역추적하고, taint 경로를 얻는다.
+2. 정적 분석: Identifier가 생성한 Source/Sink XML마다 FlowDroid를 한 번 실행한다. 기본 라이브러리 요약을 사용해 각 source에서 sink 방향으로 정방향 추적하고, 연결된 Jimple 경로를 복원한다.
 3. Jimple–Java 매핑: JADX의 `mapping.json`을 사용해 taint 경로의 Jimple 문장이 속한 메서드를 JADX로 디컴파일한 Java 메서드에 연결한다.
 4. 유형별 검증: 각 취약점 유형의 Verifier Agent에 Jimple taint 경로와 매핑한 Java 매서드를 제공한다. 한번에 모든 코드를 전달하는 것이 아니라 메서드 단위로 차례대로 제공한다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. 검증 에이전트는 판단과 근거를 보고서에 기록한다.
 5. 감사 및 재검증: Auditor Agent는 Verifier Agent가 만든 검증 보고서를 평가한다. 근거가 부족하면 요청 사항을 해당 검증 에이전트에 돌려보내고, 보완된 보고서를 다시 감사한다.

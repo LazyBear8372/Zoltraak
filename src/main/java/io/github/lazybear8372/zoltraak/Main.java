@@ -1,5 +1,6 @@
 package io.github.lazybear8372.zoltraak;
 
+import io.github.lazybear8372.zoltraak.flowdroid.FlowDroidAnalysis;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
 import io.github.lazybear8372.zoltraak.identifier.FlowDroidSourceSinkXml;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
@@ -25,7 +26,9 @@ public final class Main {
 				throw new IllegalArgumentException("Copy agents.example.yaml to agents.yaml and set apiKey.");
 			}
 			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.load(configuration)) {
-				ApkCandidateExtractor extractor = new ApkCandidateExtractor(findAndroidJar());
+				Path androidJar = findAndroidJar();
+				ApkCandidateExtractor extractor = new ApkCandidateExtractor(androidJar);
+				FlowDroidAnalysis flowDroid = new FlowDroidAnalysis(androidJar);
 				Path outputRoot = Path.of("target", "source-sinks");
 				Files.createDirectories(outputRoot);
 				Path runDirectory = Files.createTempDirectory(outputRoot, "run-");
@@ -33,18 +36,26 @@ public final class Main {
 					configured.identifiers().size(), apks.size());
 				for (Path apk : apks) {
 					var candidates = extractor.extract(apk);
+					Path apkOutput = runDirectory.resolve(apk.getFileName());
 					System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
 						apk, candidates.externalCalls().size(), candidates.callbacks().size());
 					for (int index = 0; index < configured.identifiers().size(); index++) {
 						var identifier = configured.identifiers().get(index);
 						var batches = identifier.classify(candidates);
-						Path xml = runDirectory.resolve(apk.getFileName()).resolve("identifier-" + (index + 1) + ".xml");
+						String outputName = "identifier-" + (index + 1);
+						Path xml = apkOutput.resolve(outputName + ".xml");
 						boolean written = FlowDroidSourceSinkXml.write(xml, batches);
 						for (var batch : batches) {
 							System.out.printf("[%s, %s] %s%n", apk, identifier.vulnerabilityType(), batch.text());
 						}
 						System.out.printf("[%s, %s] %s%n", apk, identifier.vulnerabilityType(),
 							written ? "FlowDroid XML: " + xml : "No source or sink positions to export.");
+						if (written) {
+							Path report = apkOutput.resolve(outputName + ".taint-paths.json");
+							int flowCount = flowDroid.analyze(apk, xml, identifier.vulnerabilityType(), report);
+							System.out.printf("[%s, %s] FlowDroid reported %d flow(s): %s%n",
+								apk, identifier.vulnerabilityType(), flowCount, report);
+						}
 					}
 				}
 			}
