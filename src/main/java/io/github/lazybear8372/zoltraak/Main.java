@@ -1,18 +1,22 @@
 package io.github.lazybear8372.zoltraak;
 
 import io.github.lazybear8372.zoltraak.flowdroid.FlowDroidAnalysis;
+import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
 import io.github.lazybear8372.zoltraak.identifier.FlowDroidSourceSinkXml;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
+import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
+import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
 public final class Main {
-	private static final String USAGE = "Usage: Zoltraak [--apk <path>]";
+	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--taint-paths <taint-paths.json>] [--serve-jadx-mcp]";
 
 	private Main() {
 	}
@@ -20,6 +24,10 @@ public final class Main {
 	public static void main(String[] args) {
 		try {
 			Options options = parseOptions(args);
+			if (options.taintPaths() != null || options.serveJadxMcp()) {
+				replay(options);
+				return;
+			}
 			List<Path> apks = selectApks(options.apkPath());
 			Path configuration = Path.of("agents.yaml");
 			if (Files.notExists(configuration)) {
@@ -37,6 +45,7 @@ public final class Main {
 				for (Path apk : apks) {
 					var candidates = extractor.extract(apk);
 					Path apkOutput = runDirectory.resolve(apk.getFileName());
+					var reports = new ArrayList<Path>();
 					System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
 						apk, candidates.externalCalls().size(), candidates.callbacks().size());
 					for (int index = 0; index < configured.identifiers().size(); index++) {
@@ -53,9 +62,13 @@ public final class Main {
 						if (written) {
 							Path report = apkOutput.resolve(outputName + ".taint-paths.json");
 							int flowCount = flowDroid.analyze(apk, xml, identifier.vulnerabilityType(), report);
+							reports.add(report);
 							System.out.printf("[%s, %s] FlowDroid reported %d flow(s): %s%n",
 								apk, identifier.vulnerabilityType(), flowCount, report);
 						}
+					}
+					for (Path output : JavaMethodSlices.write(apk, reports)) {
+						System.out.println("Java method slices: " + output);
 					}
 				}
 			}
@@ -65,8 +78,57 @@ public final class Main {
 		}
 	}
 
+	private static void replay(Options options) throws IOException {
+		Path input = options.taintPaths();
+		TaintPaths taintPaths = input == null ? null : JsonReports.read(input, TaintPaths.class);
+		Path apk = options.apkPath();
+		if (apk == null) {
+			if (taintPaths == null) {
+				throw new IllegalArgumentException("Supply --apk or --taint-paths with --serve-jadx-mcp.");
+			}
+			apk = Path.of(taintPaths.apk());
+		}
+		apk = requireApk(apk);
+		if (!options.serveJadxMcp()) {
+			System.out.println("Java method slices: " + JavaMethodSlices.write(apk, input, taintPaths));
+			return;
+		}
+		try (var server = JadxMcpServer.start(apk)) {
+			if (taintPaths != null) {
+				System.out.println("Java method slices: " + server.writeSlices(input, taintPaths));
+			}
+			System.out.printf("JADX MCP for %s: %s%n", apk, server.endpoint());
+			waitForMcpServer(server);
+		}
+	}
+
+	private static void waitForMcpServer(JadxMcpServer server) {
+		Thread shutdown = new Thread(() -> {
+			try {
+				server.close();
+			} catch (IOException failure) {
+				System.err.println(failure.getMessage());
+			}
+		}, "stop-jadx-mcp");
+		Runtime runtime = Runtime.getRuntime();
+		runtime.addShutdownHook(shutdown);
+		try {
+			server.awaitShutdown();
+		} catch (InterruptedException failure) {
+			Thread.currentThread().interrupt();
+		} finally {
+			try {
+				runtime.removeShutdownHook(shutdown);
+			} catch (IllegalStateException ignored) {
+				// The JVM is already running its shutdown hooks.
+			}
+		}
+	}
+
 	private static Options parseOptions(String[] args) {
 		Path apkPath = null;
+		Path taintPaths = null;
+		boolean serveJadxMcp = false;
 		for (int index = 0; index < args.length; index++) {
 			switch (args[index]) {
 				case "--apk" -> {
@@ -76,10 +138,20 @@ public final class Main {
 					index++;
 					apkPath = Path.of(args[index]);
 				}
+				case "--taint-paths" -> {
+					if (taintPaths != null || index + 1 == args.length) {
+						throw new IllegalArgumentException(USAGE);
+					}
+					taintPaths = Path.of(args[++index]);
+					if (!taintPaths.toString().endsWith(JavaMethodSlices.TAINT_PATHS_SUFFIX)) {
+						throw new IllegalArgumentException("Expected a taint-paths.json report: " + taintPaths);
+					}
+				}
+				case "--serve-jadx-mcp" -> serveJadxMcp = true;
 				default -> throw new IllegalArgumentException(USAGE);
 			}
 		}
-		return new Options(apkPath);
+		return new Options(apkPath, taintPaths, serveJadxMcp);
 	}
 
 	private static Path findAndroidJar() throws IOException {
@@ -106,10 +178,7 @@ public final class Main {
 
 	private static List<Path> selectApks(Path apk) throws IOException {
 		if (apk != null) {
-			if (!hasApkExtension(apk) || !Files.isRegularFile(apk) || !Files.isReadable(apk)) {
-				throw new IllegalArgumentException("Expected a readable APK file: " + apk);
-			}
-			return List.of(apk);
+			return List.of(requireApk(apk));
 		}
 
 		try (var files = Files.list(Path.of("apks"))) {
@@ -124,11 +193,18 @@ public final class Main {
 		}
 	}
 
+	private static Path requireApk(Path apk) {
+		if (!hasApkExtension(apk) || !Files.isRegularFile(apk) || !Files.isReadable(apk)) {
+			throw new IllegalArgumentException("Expected a readable APK file: " + apk);
+		}
+		return apk;
+	}
+
 	private static boolean hasApkExtension(Path file) {
 		Path name = file.getFileName();
 		return name != null && name.toString().toLowerCase(Locale.ROOT).endsWith(".apk");
 	}
 
-	private record Options(Path apkPath) {
+	private record Options(Path apkPath, Path taintPaths, boolean serveJadxMcp) {
 	}
 }
