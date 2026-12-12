@@ -53,15 +53,15 @@ public final class Main {
 						var batches = identifier.classify(candidates);
 						String outputName = "identifier-" + (index + 1);
 						Path xml = apkOutput.resolve(outputName + ".xml");
-						boolean written = FlowDroidSourceSinkXml.write(xml, batches);
+						var definitions = FlowDroidSourceSinkXml.export(xml, batches);
 						for (var batch : batches) {
 							System.out.printf("[%s, %s] %s%n", apk, identifier.vulnerabilityType(), batch.text());
 						}
 						System.out.printf("[%s, %s] %s%n", apk, identifier.vulnerabilityType(),
-							written ? "FlowDroid XML: " + xml : "No source or sink positions to export.");
-						if (written) {
+							definitions.isPresent() ? "FlowDroid XML: " + xml : "No source or sink positions to export.");
+						if (definitions.isPresent()) {
 							Path report = apkOutput.resolve(outputName + ".taint-paths.json");
-							int flowCount = flowDroid.analyze(apk, xml, identifier.vulnerabilityType(), report);
+							int flowCount = flowDroid.analyze(apk, definitions.get(), xml, identifier.vulnerabilityType(), report);
 							reports.add(report);
 							System.out.printf("[%s, %s] FlowDroid reported %d flow(s): %s%n",
 								apk, identifier.vulnerabilityType(), flowCount, report);

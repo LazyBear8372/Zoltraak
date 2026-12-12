@@ -2,8 +2,8 @@
 
 ## 분석 입력
 
-- APK마다 Identifier가 생성한 Source/Sink XML을 각각 사용해 분석한다. 후보 추출에 사용한 Android SDK의 `android.jar`를 FlowDroid에도 전달한다.
-- 추적 시작점과 끝점, 추적할 인자와 반환값은 Source/Sink XML에서 읽는다.
+- APK마다 Identifier의 소스·싱크 정의를 메모리의 `ISourceSinkDefinitionProvider`로 전달해 분석한다. 후보 추출에 사용한 Android SDK의 `android.jar`를 FlowDroid에도 전달한다.
+- 추적 시작점과 끝점, 추적할 인자와 반환값은 같은 정의를 바탕으로 Source/Sink XML에도 저장한다.
 
 ## Taint 분석
 

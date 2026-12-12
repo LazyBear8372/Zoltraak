@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierPrompt.Candidate;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifier.BatchResponse;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
@@ -16,6 +18,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -26,6 +29,8 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import org.w3c.dom.Element;
+import soot.jimple.infoflow.android.source.parsers.xml.XMLSourceSinkParser;
+import soot.jimple.infoflow.sourcesSinks.definitions.ISourceSinkDefinitionProvider;
 
 public final class FlowDroidSourceSinkXml {
 	private static final int RETURN = -1;
@@ -36,7 +41,7 @@ public final class FlowDroidSourceSinkXml {
 	private FlowDroidSourceSinkXml() {
 	}
 
-	public static boolean write(Path output, List<BatchResponse> batches) throws IOException {
+	public static Optional<ISourceSinkDefinitionProvider> export(Path output, List<BatchResponse> batches) throws IOException {
 		List<MethodDefinition> methods = new ArrayList<>();
 		for (int index = 0; index < batches.size(); index++) {
 			try {
@@ -47,19 +52,21 @@ public final class FlowDroidSourceSinkXml {
 			}
 		}
 		if (methods.isEmpty()) {
-			return false;
+			return Optional.empty();
 		}
 
+		byte[] xml = toXml(methods);
+		var definitions = XMLSourceSinkParser.fromStream(new ByteArrayInputStream(xml));
 		Path directory = output.toAbsolutePath().getParent();
 		Files.createDirectories(directory);
 		Path temporary = Files.createTempFile(directory, ".sources-sinks-", ".tmp");
 		try {
-			writeXml(temporary, methods);
+			Files.write(temporary, xml);
 			Files.move(temporary, output, StandardCopyOption.ATOMIC_MOVE);
 		} finally {
 			Files.deleteIfExists(temporary);
 		}
-		return true;
+		return Optional.of(definitions);
 	}
 
 	private static List<MethodDefinition> parseBatch(BatchResponse batch) {
@@ -166,8 +173,8 @@ public final class FlowDroidSourceSinkXml {
 		return descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
 	}
 
-	private static void writeXml(Path path, List<MethodDefinition> methods) throws IOException {
-		try (var output = Files.newOutputStream(path)) {
+	private static byte[] toXml(List<MethodDefinition> methods) throws IOException {
+		try (var output = new ByteArrayOutputStream()) {
 			var document = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().newDocument();
 			Element root = document.createElement("sinkSources");
 			document.appendChild(root);
@@ -179,6 +186,7 @@ public final class FlowDroidSourceSinkXml {
 			var transformer = TransformerFactory.newDefaultInstance().newTransformer();
 			transformer.setOutputProperty(OutputKeys.INDENT, "yes");
 			transformer.transform(new DOMSource(document), new StreamResult(output));
+			return output.toByteArray();
 		} catch (ParserConfigurationException | TransformerException failure) {
 			throw new IOException("Could not write FlowDroid source and sink XML.", failure);
 		}
