@@ -25,6 +25,21 @@ public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 
 		Assess whether the supplied static evidence supports the suspected vulnerability.
 		Limit the report to static findings, supporting slice positions, and any gaps that limit your conclusion.
+
+		Return exactly one JSON object with verdict, summary, evidence, and limitations.
+		Use SUPPORTED when the static evidence supports the hypothesis, NOT_SUPPORTED when the evidence rules it out
+		for this path, or INSUFFICIENT_EVIDENCE when the supplied evidence cannot resolve it.
+		If a mapping or method lookup failure prevents a determination, use INSUFFICIENT_EVIDENCE and cite the affected
+		slice in limitations. Use the position from each method_slice as its 1-based slicePosition.
+		Use a non-empty summary and non-empty finding and reason strings. Use an empty array when there are no entries.
+
+		Example response for a lookup failure:
+		{
+			"verdict": "INSUFFICIENT_EVIDENCE",
+			"summary": "The supplied path lacks the method body needed to assess the data flow.",
+			"evidence": [],
+			"limitations": [{"slicePosition": 1, "reason": "The Java method body was unavailable."}]
+		}
 		""";
 
 	public VerifierPrompt {

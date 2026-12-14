@@ -17,6 +17,7 @@ sourceSinkIdentifier:
 
 verifier:
   agents:
+    # Verifier ID는 목록 순서대로 verifier-1, verifier-2처럼 자동 부여됩니다.
     - provider: openai
       model: gpt-6.1-terra
       reasoningEffort: medium

@@ -8,6 +8,7 @@ import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
 import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
 import io.github.lazybear8372.zoltraak.verifier.VerifierAgent;
+import io.github.lazybear8372.zoltraak.verifier.VerifierReport;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +38,7 @@ public final class Main {
 			}
 			var agentYaml = AgentYaml.read(configuration);
 			var verifiers = VerifierAgent.fromYaml(agentYaml);
+			boolean verifierFailed = false;
 			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
 				Path androidJar = findAndroidJar();
 				ApkCandidateExtractor extractor = new ApkCandidateExtractor(androidJar);
@@ -72,8 +74,11 @@ public final class Main {
 								apk, identifier.vulnerabilityType(), taintPaths.flows().size(), report);
 						}
 					}
-					mapAndVerify(apk, reports, verifiers);
+					verifierFailed |= mapAndVerify(apk, reports, verifiers);
 				}
+			}
+			if (verifierFailed) {
+				System.exit(1);
 			}
 		} catch (IOException | IllegalArgumentException failure) {
 			System.err.println(failure.getMessage());
@@ -81,32 +86,36 @@ public final class Main {
 		}
 	}
 
-	private static void mapAndVerify(Path apk, Map<Path, TaintPaths> reports, List<VerifierAgent> verifiers)
+	private static boolean mapAndVerify(Path apk, Map<Path, TaintPaths> reports, List<VerifierAgent> verifiers)
 		throws IOException {
 		if (verifiers.isEmpty()) {
 			for (Path output : JavaMethodSlices.write(apk, reports)) {
 				System.out.println("Java method slices: " + output);
 			}
-			return;
+			return false;
 		}
 		if (reports.isEmpty()) {
-			return;
+			return false;
 		}
+		boolean failed = false;
 		try (var server = JadxMcpServer.startForMapping(apk)) {
 			int nextVerifier = 0;
 			for (var report : reports.entrySet()) {
 				var slices = server.mapSlices(report.getKey(), report.getValue());
 				Path output = JavaMethodSlices.writeReport(slices);
 				System.out.println("Java method slices: " + output);
-				for (var flow : slices.flows()) {
+				for (int index = 0; index < slices.flows().size(); index++) {
 					var verifier = verifiers.get(nextVerifier);
-					String finding = verifier.verify(slices.vulnerabilityType(), flow, server);
-					System.out.printf("[%s, %s] Verifier %d (%s)%n%s%n",
-						apk, slices.vulnerabilityType(), nextVerifier + 1, verifier, finding);
+					var finding = verifier.review(output, index + 1, slices.vulnerabilityType(), slices.flows().get(index), server);
+					Path saved = finding.writeBeside(output);
+					System.out.printf("[%s, %s] Verifier %s (%s) %s: %s%n",
+						apk, slices.vulnerabilityType(), verifier.id(), verifier, finding.status(), saved);
+					failed |= finding.status() == VerifierReport.Status.FAILED;
 					nextVerifier = (nextVerifier + 1) % verifiers.size();
 				}
 			}
 		}
+		return failed;
 	}
 
 	private static void replay(Options options) throws IOException {

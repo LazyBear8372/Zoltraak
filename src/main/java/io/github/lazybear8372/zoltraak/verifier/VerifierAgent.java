@@ -11,11 +11,17 @@ import io.github.lazybear8372.zoltraak.identifier.OpenRouterIdentifierClient;
 import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-public record VerifierAgent(String provider, String model, String reasoningEffort, String additionalPrompt, String apiKey) {
+public record VerifierAgent(String id, String provider, String model, String reasoningEffort, String additionalPrompt,
+	String apiKey) {
+	public VerifierAgent(String provider, String model, String reasoningEffort, String additionalPrompt, String apiKey) {
+		this("verifier-1", provider, model, reasoningEffort, additionalPrompt, apiKey);
+	}
+
 	public static List<VerifierAgent> fromYaml(Map<?, ?> root) {
 		if (!root.containsKey("verifier")) {
 			return List.of();
@@ -30,11 +36,18 @@ public record VerifierAgent(String provider, String model, String reasoningEffor
 			if (!(entries.get(index) instanceof Map<?, ?> entry)) {
 				throw new IllegalArgumentException(location + " must be a YAML mapping.");
 			}
-			agents.add(new VerifierAgent(requiredText(entry, "provider", location), requiredText(entry, "model", location),
+			String id = "verifier-" + (index + 1);
+			agents.add(new VerifierAgent(id, requiredText(entry, "provider", location), requiredText(entry, "model", location),
 				requiredText(entry, "reasoningEffort", location), optionalText(entry, "additionalPrompt", location),
 				optionalText(entry, "apiKey", location)));
 		}
 		return List.copyOf(agents);
+	}
+
+	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, JadxMcpServer server) {
+		var reference = new VerifierReport.FlowRef(slicesFile.getFileName().toString(), flowNumber);
+		var agent = new VerifierReport.AgentRef(id, provider, model);
+		return VerifierReport.collect(reference, agent, flow.slices().size(), () -> verify(vulnerabilityType, flow, server));
 	}
 
 	public String verify(String vulnerabilityType, Flow flow, JadxMcpServer server) throws IOException {
