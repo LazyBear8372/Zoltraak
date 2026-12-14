@@ -1,4 +1,4 @@
-package io.github.lazybear8372.zoltraak.verifier;
+package io.github.lazybear8372.zoltraak.review;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,11 +17,11 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
 
-final class VerifierHarness {
+final class JadxReviewTools {
 	private static final String METHOD_TOOL = "get_java_method";
 	private static final ObjectMapper JSON = new ObjectMapper();
 
-	private VerifierHarness() {
+	private JadxReviewTools() {
 	}
 
 	static String run(URI endpoint, Review review) throws IOException {
@@ -34,7 +34,7 @@ final class VerifierHarness {
 				.orElseThrow(() -> new RequestException(Kind.JADX_MCP_ERROR, "JADX MCP does not provide " + METHOD_TOOL + "."));
 			return review.run(new MethodLookup(mcp, tool));
 		} catch (McpError failure) {
-			throw new RequestException(Kind.JADX_MCP_ERROR, "Could not initialize the verifier's JADX MCP session.", failure);
+			throw new RequestException(Kind.JADX_MCP_ERROR, "Could not initialize the review agent's JADX MCP session.", failure);
 		}
 	}
 

@@ -2,25 +2,19 @@ package io.github.lazybear8372.zoltraak.verifier;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.lazybear8372.zoltraak.JsonReports;
 import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
+import io.github.lazybear8372.zoltraak.review.ReviewJson;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Review review, Failure error) {
-	private static final ObjectMapper JSON = new ObjectMapper()
-		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
-	private static final Pattern JSON_BLOCK_START = Pattern.compile("\\A```json[\\t ]*\\R", Pattern.CASE_INSENSITIVE);
-	private static final Pattern JSON_BLOCK_END = Pattern.compile("^[\\t ]*`{3,}[\\t ]*$", Pattern.MULTILINE);
 	private static final Set<String> REVIEW_FIELDS = Set.of("verdict", "summary", "evidence", "limitations");
 	private static final Set<String> EVIDENCE_FIELDS = Set.of("slicePosition", "finding");
 	private static final Set<String> LIMITATION_FIELDS = Set.of("slicePosition", "reason");
@@ -38,6 +32,10 @@ public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Rev
 			return new VerifierReport(flow, verifier, Status.FAILED, null,
 				new Failure(FailureType.INVALID_RESPONSE, failure.getMessage(), failure.field, response));
 		}
+	}
+
+	public Context context() {
+		return new Context(flow, verifier, status, review, error == null ? null : error.type());
 	}
 
 	public Path writeBeside(Path slicesFile) throws IOException {
@@ -58,7 +56,7 @@ public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Rev
 		}
 		JsonNode root;
 		try {
-			root = JSON.readTree(unwrapJsonCodeBlock(response));
+			root = ReviewJson.read(response);
 		} catch (JsonProcessingException failure) {
 			var location = failure.getLocation();
 			String position = location == null || location.getLineNr() < 1 ? ""
@@ -87,18 +85,6 @@ public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Rev
 			limitations.add(new Limitation(slicePosition(item, path, sliceCount), requiredText(item, "reason", path)));
 		}
 		return new Review(verdict, summary, List.copyOf(evidence), List.copyOf(limitations));
-	}
-
-	private static String unwrapJsonCodeBlock(String response) {
-		String text = response.strip();
-		var start = JSON_BLOCK_START.matcher(text);
-		if (start.find()) {
-			var end = JSON_BLOCK_END.matcher(text);
-			if (end.find(start.end()) && end.end() == text.length()) {
-				return text.substring(start.end(), end.start());
-			}
-		}
-		return response;
 	}
 
 	private static void requireObject(JsonNode node, String path, Set<String> fields) throws InvalidReview {
@@ -185,6 +171,10 @@ public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Rev
 	}
 
 	public record Review(Verdict verdict, String summary, List<Evidence> evidence, List<Limitation> limitations) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record Context(FlowRef flow, AgentRef verifier, Status status, Review review, FailureType failureType) {
 	}
 
 	public record Evidence(int slicePosition, String finding) {

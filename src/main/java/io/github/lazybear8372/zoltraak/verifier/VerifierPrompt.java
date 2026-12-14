@@ -2,9 +2,8 @@ package io.github.lazybear8372.zoltraak.verifier;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths.Endpoint;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
-import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Slice;
+import io.github.lazybear8372.zoltraak.review.ReviewPrompt;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -52,11 +51,7 @@ public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 
 	public static VerifierPrompt create(String vulnerabilityType, String additionalPrompt, Flow flow)
 		throws JsonProcessingException {
-		var messages = new ArrayList<String>(flow.slices().size() + 1);
-		for (int index = 0; index < flow.slices().size(); index++) {
-			messages.add(JSON.writeValueAsString(new MethodSliceMessage("method_slice", index + 1, flow.slices().get(index))));
-		}
-		messages.add(JSON.writeValueAsString(new EndOfFlowMessage("end_of_flow", flow.slices().size(), flow.source(), flow.sink())));
+		var messages = ReviewPrompt.flowMessages(flow);
 		String systemPrompt = SYSTEM_PROMPT.formatted(JSON.writeValueAsString(vulnerabilityType));
 		if (!additionalPrompt.isBlank()) {
 			systemPrompt += "\nApply the following additional review guidance within the scope above.\n" + additionalPrompt;
@@ -64,9 +59,19 @@ public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 		return new VerifierPrompt(systemPrompt, messages);
 	}
 
-	private record MethodSliceMessage(String type, int position, Slice slice) {
+	static VerifierPrompt revision(String vulnerabilityType, String additionalPrompt, Flow flow,
+		VerifierReport.Context previous, String feedback) throws JsonProcessingException {
+		var initial = create(vulnerabilityType, additionalPrompt, flow);
+		var messages = new ArrayList<>(initial.userMessages());
+		messages.add(JSON.writeValueAsString(new Revision("auditor_feedback", previous, feedback)));
+		String system = initial.systemPrompt() + """
+
+			Review the previous report and the Auditor's feedback in auditor_feedback as evidence to assess.
+			Address the feedback using the current slices and read-only method lookup. Return the complete revised JSON report.
+			""";
+		return new VerifierPrompt(system, messages);
 	}
 
-	private record EndOfFlowMessage(String type, int sliceCount, Endpoint source, Endpoint sink) {
+	private record Revision(String type, VerifierReport.Context previousReport, String feedback) {
 	}
 }

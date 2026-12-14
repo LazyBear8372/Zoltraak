@@ -1,5 +1,8 @@
 package io.github.lazybear8372.zoltraak;
 
+import io.github.lazybear8372.zoltraak.auditor.AuditWorkflow;
+import io.github.lazybear8372.zoltraak.auditor.AuditorAgent;
+import io.github.lazybear8372.zoltraak.auditor.FinalAuditReport;
 import io.github.lazybear8372.zoltraak.flowdroid.FlowDroidAnalysis;
 import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
@@ -38,7 +41,11 @@ public final class Main {
 			}
 			var agentYaml = AgentYaml.read(configuration);
 			var verifiers = VerifierAgent.fromYaml(agentYaml);
-			boolean verifierFailed = false;
+			var auditors = AuditorAgent.fromYaml(agentYaml);
+			if (verifiers.isEmpty() && !auditors.isEmpty()) {
+				throw new IllegalArgumentException("Configure at least one Verifier to use Auditor agents.");
+			}
+			boolean reviewFailed = false;
 			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
 				Path androidJar = findAndroidJar();
 				ApkCandidateExtractor extractor = new ApkCandidateExtractor(androidJar);
@@ -74,10 +81,10 @@ public final class Main {
 								apk, identifier.vulnerabilityType(), taintPaths.flows().size(), report);
 						}
 					}
-					verifierFailed |= mapAndVerify(apk, reports, verifiers);
+					reviewFailed |= mapAndVerify(apk, reports, verifiers, auditors);
 				}
 			}
-			if (verifierFailed) {
+			if (reviewFailed) {
 				System.exit(1);
 			}
 		} catch (IOException | IllegalArgumentException failure) {
@@ -86,7 +93,8 @@ public final class Main {
 		}
 	}
 
-	private static boolean mapAndVerify(Path apk, Map<Path, TaintPaths> reports, List<VerifierAgent> verifiers)
+	private static boolean mapAndVerify(Path apk, Map<Path, TaintPaths> reports, List<VerifierAgent> verifiers,
+		List<AuditorAgent> auditors)
 		throws IOException {
 		if (verifiers.isEmpty()) {
 			for (Path output : JavaMethodSlices.write(apk, reports)) {
@@ -100,17 +108,33 @@ public final class Main {
 		boolean failed = false;
 		try (var server = JadxMcpServer.startForMapping(apk)) {
 			int nextVerifier = 0;
+			int nextAuditor = 0;
 			for (var report : reports.entrySet()) {
 				var slices = server.mapSlices(report.getKey(), report.getValue());
 				Path output = JavaMethodSlices.writeReport(slices);
 				System.out.println("Java method slices: " + output);
 				for (int index = 0; index < slices.flows().size(); index++) {
 					var verifier = verifiers.get(nextVerifier);
-					var finding = verifier.review(output, index + 1, slices.vulnerabilityType(), slices.flows().get(index), server);
+					var flow = slices.flows().get(index);
+					String type = slices.vulnerabilityType();
+					var finding = verifier.review(output, index + 1, type, flow, server);
+					var auditor = auditors.isEmpty() ? null : auditors.get(nextAuditor);
+					AuditWorkflow.Result result = null;
+					if (auditor != null) {
+						result = AuditWorkflow.run(finding, reportObject -> auditor.audit(type, flow, reportObject, server),
+							(previous, feedback) -> verifier.revise(previous, feedback, type, flow, server));
+						finding = result.report();
+						nextAuditor = (nextAuditor + 1) % auditors.size();
+					}
 					Path saved = finding.writeBeside(output);
 					System.out.printf("[%s, %s] Verifier %s (%s) %s: %s%n",
 						apk, slices.vulnerabilityType(), verifier.id(), verifier, finding.status(), saved);
 					failed |= finding.status() == VerifierReport.Status.FAILED;
+					if (result != null) {
+						Path markdown = FinalAuditReport.writeBeside(output, type, flow, auditor, result);
+						System.out.printf("[%s, %s] Auditor %s %s: %s%n", apk, type, auditor, result.outcome(), markdown);
+						failed |= result.outcome() == AuditWorkflow.Outcome.AUDIT_FAILED;
+					}
 					nextVerifier = (nextVerifier + 1) % verifiers.size();
 				}
 			}
