@@ -19,6 +19,9 @@ public record SourceSinkIdentifier(
 			String response;
 			try {
 				response = client.classify(model, reasoningEffort, prompt.instructions(), input);
+			} catch (IOException failure) {
+				throw new IOException("Identifier request failed for " + model + " (batch " + batch + "). "
+					+ failure.getMessage(), failure);
 			} catch (RuntimeException failure) {
 				throw new IOException("Identifier request failed for " + model + " (batch " + batch + ").", failure);
 			}

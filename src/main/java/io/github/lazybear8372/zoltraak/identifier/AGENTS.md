@@ -6,7 +6,9 @@
 
 Identifier는 `agents.yaml`의 `sourceSinkIdentifier.llms`에 적힌 순서대로 구성된다.
 
-`sourceSinkIdentifier.llms`의 `provider`에는 `openai`, `anthropic`(Claude), `google`(Gemini)을 지정한다. 각 항목의 `apiKey`에는 해당 제공자의 키를 입력한다.
+`sourceSinkIdentifier.llms`의 `provider`에는 `openai`, `anthropic`(Claude), `google`(Gemini), `openrouter`를 지정한다. 각 항목의 `apiKey`에는 해당 제공자의 키를 직접 입력한다.
+
+OpenRouter의 `model`에는 `openai/gpt-oss-120b`와 같은 모델 ID를 입력한다. `reasoningEffort: default`는 모델의 기본 설정을 사용한다. 다른 추론 강도를 지정할 경우 해당 모델이 지원하는 값을 사용한다.
 
 `vulnerabilityType`은 분류 프롬프트에 그대로 전달하는 분석 설명이다. Identifier는 APK별로 후보를 최대 20개씩 받아 분류한다.
 
