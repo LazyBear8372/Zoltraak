@@ -13,7 +13,6 @@ import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -32,19 +31,12 @@ public record VerifierAgent(String id, String provider, String model, String rea
 			throw new IllegalArgumentException("verifier.agents must be a YAML list.");
 		}
 		var agents = new ArrayList<VerifierAgent>(entries.size());
-		var ids = new HashSet<String>();
 		for (int index = 0; index < entries.size(); index++) {
 			String location = "verifier.agents[" + index + "]";
 			if (!(entries.get(index) instanceof Map<?, ?> entry)) {
 				throw new IllegalArgumentException(location + " must be a YAML mapping.");
 			}
-			String id = optionalText(entry, "id", location).strip();
-			if (id.isEmpty()) {
-				id = "verifier-" + (index + 1);
-			}
-			if (!ids.add(id)) {
-				throw new IllegalArgumentException(location + ".id must be unique.");
-			}
+			String id = "verifier-" + (index + 1);
 			agents.add(new VerifierAgent(id, requiredText(entry, "provider", location), requiredText(entry, "model", location),
 				requiredText(entry, "reasoningEffort", location), optionalText(entry, "additionalPrompt", location),
 				optionalText(entry, "apiKey", location)));

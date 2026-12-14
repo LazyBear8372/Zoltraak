@@ -17,45 +17,39 @@ sourceSinkIdentifier:
 
 verifier:
   agents:
-    # id를 지정하면 설정 순서를 바꿔도 보고서에서 같은 Verifier를 식별할 수 있습니다.
-    - id: openai-1
-      provider: openai
+    # Verifier ID는 목록 순서대로 verifier-1, verifier-2처럼 자동 부여됩니다.
+    - provider: openai
       model: gpt-6.1-terra
       reasoningEffort: medium
       additionalPrompt: ""
       apiKey: ""
 
-    - id: openai-2
-      provider: openai
+    - provider: openai
       model: gpt-6.1-terra
       reasoningEffort: medium
       additionalPrompt: ""
       apiKey: ""
 
-    - id: openai-3
-      provider: openai
+    - provider: openai
       model: gpt-6.1-terra
       reasoningEffort: medium
       additionalPrompt: ""
       apiKey: ""
 
     # 사용하려는 Verifier의 주석을 해제하고 apiKey를 입력하세요.
-    # - id: openrouter-qwen
-    #   provider: openrouter
+    # - provider: openrouter
     #   model: qwen/qwen4-max
     #   reasoningEffort: default
     #   additionalPrompt: ""
     #   apiKey: ""
     #
-    # - id: claude-sonnet
-    #   provider: anthropic
+    # - provider: anthropic
     #   model: claude-sonnet-5-5
     #   reasoningEffort: default
     #   additionalPrompt: ""
     #   apiKey: ""
     #
-    # - id: gemini-flash
-    #   provider: google
+    # - provider: google
     #   model: gemini-3.8-flash
     #   reasoningEffort: default
     #   additionalPrompt: ""
