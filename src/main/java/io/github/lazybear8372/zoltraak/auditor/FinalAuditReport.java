@@ -36,8 +36,8 @@ public final class FinalAuditReport {
 	private static String markdown(String vulnerabilityType, Flow flow, AuditorAgent auditor, Result result) {
 		var report = result.report();
 		var verifier = report.verifier();
-		var output = new StringBuilder("# Final audit report\n\n");
-		bullet(output, "Audit status", result.outcome().name());
+		var output = new StringBuilder("# Final report\n\n");
+		bullet(output, "status", result.outcome().name());
 		bullet(output, "Vulnerability hypothesis", vulnerabilityType);
 		bullet(output, "Flow", report.flow().file() + " #" + report.flow().number());
 		bullet(output, "Verifier", verifier.id() + " (" + verifier.provider() + "/" + verifier.model() + ")");
