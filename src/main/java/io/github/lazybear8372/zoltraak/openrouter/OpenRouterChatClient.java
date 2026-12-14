@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.lazybear8372.zoltraak.RequestException;
+import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -59,14 +61,14 @@ public final class OpenRouterChatClient implements AutoCloseable {
 			response = http.send(request, BodyHandlers.ofString());
 		} catch (InterruptedException failure) {
 			Thread.currentThread().interrupt();
-			throw new IOException("OpenRouter request was interrupted.", failure);
+			throw new RequestException(Kind.INTERRUPTED, "OpenRouter request was interrupted.", failure);
 		} catch (HttpTimeoutException failure) {
-			throw new IOException("OpenRouter request timed out.", failure);
+			throw new RequestException(Kind.TIMEOUT, "OpenRouter request timed out.", failure);
 		} catch (IOException failure) {
-			throw new IOException("Could not reach OpenRouter.", failure);
+			throw new RequestException(Kind.CONNECTION_FAILED, "Could not reach OpenRouter.", failure);
 		}
 		if (response.statusCode() != 200) {
-			throw new IOException("OpenRouter returned HTTP " + response.statusCode() + ".");
+			throw new RequestException(response.statusCode(), "OpenRouter returned HTTP " + response.statusCode() + ".");
 		}
 		return firstChoice(response.body());
 	}
@@ -76,14 +78,14 @@ public final class OpenRouterChatClient implements AutoCloseable {
 		try {
 			completion = JSON.readTree(payload);
 		} catch (JsonProcessingException failure) {
-			throw new IOException("OpenRouter returned invalid JSON.", failure);
+			throw new RequestException(Kind.INVALID_API_RESPONSE, "OpenRouter returned invalid JSON.", failure);
 		}
 		if (completion == null || !completion.isObject()) {
-			throw new IOException("OpenRouter returned an invalid completion.");
+			throw new RequestException(Kind.INVALID_API_RESPONSE, "OpenRouter returned an invalid completion.");
 		}
 		JsonNode choice = completion.path("choices").path(0);
 		if (completion.hasNonNull("error") || choice.hasNonNull("error") || !choice.isObject()) {
-			throw new IOException("OpenRouter did not return a valid completion choice.");
+			throw new RequestException(Kind.INVALID_API_RESPONSE, "OpenRouter did not return a valid completion choice.");
 		}
 		return choice;
 	}
