@@ -7,6 +7,7 @@ import io.github.lazybear8372.zoltraak.identifier.FlowDroidSourceSinkXml;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
 import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
+import io.github.lazybear8372.zoltraak.verifier.VerifierAgent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class Main {
 	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--taint-paths <taint-paths.json>] [--serve-jadx-mcp]";
@@ -33,7 +35,9 @@ public final class Main {
 			if (Files.notExists(configuration)) {
 				throw new IllegalArgumentException("Copy agents.example.yaml to agents.yaml and set apiKey.");
 			}
-			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.load(configuration)) {
+			var agentYaml = AgentYaml.read(configuration);
+			var verifiers = VerifierAgent.fromYaml(agentYaml);
+			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
 				Path androidJar = findAndroidJar();
 				ApkCandidateExtractor extractor = new ApkCandidateExtractor(androidJar);
 				FlowDroidAnalysis flowDroid = new FlowDroidAnalysis(androidJar);
@@ -68,14 +72,40 @@ public final class Main {
 								apk, identifier.vulnerabilityType(), taintPaths.flows().size(), report);
 						}
 					}
-					for (Path output : JavaMethodSlices.write(apk, reports)) {
-						System.out.println("Java method slices: " + output);
-					}
+					mapAndVerify(apk, reports, verifiers);
 				}
 			}
 		} catch (IOException | IllegalArgumentException failure) {
 			System.err.println(failure.getMessage());
 			System.exit(1);
+		}
+	}
+
+	private static void mapAndVerify(Path apk, Map<Path, TaintPaths> reports, List<VerifierAgent> verifiers)
+		throws IOException {
+		if (verifiers.isEmpty()) {
+			for (Path output : JavaMethodSlices.write(apk, reports)) {
+				System.out.println("Java method slices: " + output);
+			}
+			return;
+		}
+		if (reports.isEmpty()) {
+			return;
+		}
+		try (var server = JadxMcpServer.startForMapping(apk)) {
+			int nextVerifier = 0;
+			for (var report : reports.entrySet()) {
+				var slices = server.mapSlices(report.getKey(), report.getValue());
+				Path output = JavaMethodSlices.writeReport(slices);
+				System.out.println("Java method slices: " + output);
+				for (var flow : slices.flows()) {
+					var verifier = verifiers.get(nextVerifier);
+					String finding = verifier.verify(slices.vulnerabilityType(), flow, server);
+					System.out.printf("[%s, %s] Verifier %d (%s)%n%s%n",
+						apk, slices.vulnerabilityType(), nextVerifier + 1, verifier, finding);
+					nextVerifier = (nextVerifier + 1) % verifiers.size();
+				}
+			}
 		}
 	}
 
