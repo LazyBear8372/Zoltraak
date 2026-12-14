@@ -1,0 +1,150 @@
+package io.github.lazybear8372.zoltraak.agentcommon;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
+
+public final class AndroidDevices {
+	private static final AndroidDevices DISABLED = new AndroidDevices(List.of());
+	private static final Pattern SERIAL = Pattern.compile("[A-Za-z0-9_.:%\\[\\]-]{1,255}");
+	private static final int MAX_ADB_OUTPUT_BYTES = 32 * 1024;
+	private static final String READ_ENVIRONMENT = """
+		getprop ro.boot.qemu
+		getprop ro.kernel.qemu
+		getprop ro.build.version.release
+		getprop ro.build.version.sdk
+		getprop ro.product.cpu.abilist
+		getprop ro.product.cpu.abi
+		""";
+
+	private final List<Device> devices;
+
+	private AndroidDevices(List<Device> devices) {
+		this.devices = List.copyOf(devices);
+	}
+
+	public static AndroidDevices disabled() {
+		return DISABLED;
+	}
+
+	public static AndroidDevices discover() throws IOException {
+		var devices = new ArrayList<Device>();
+		IOException lastFailure = null;
+		for (String serial : connectedSerials(runAdb("devices"))) {
+			String id = "device-" + (devices.size() + 1);
+			var device = new Device(id, serial);
+			try {
+				device.readEnvironment();
+				devices.add(device);
+			} catch (IOException failure) {
+				if (Thread.currentThread().isInterrupted()) {
+					throw failure;
+				}
+				lastFailure = failure;
+			}
+		}
+		if (devices.isEmpty()) {
+			throw new IOException("No physical Android device is ready. Connect a device and authorize USB debugging.", lastFailure);
+		}
+		return new AndroidDevices(devices);
+	}
+
+	public boolean enabled() {
+		return !devices.isEmpty();
+	}
+
+	List<String> ids() {
+		return devices.stream().map(Device::id).toList();
+	}
+
+	Environment readEnvironment(String id) throws IOException {
+		var device = devices.stream().filter(entry -> entry.id().equals(id)).findFirst()
+			.orElseThrow(() -> new IllegalArgumentException("Supply an available Android deviceId."));
+		return device.readEnvironment();
+	}
+
+	private static Set<String> connectedSerials(String output) {
+		var serials = new TreeSet<String>();
+		for (String line : output.lines().toList()) {
+			String[] fields = line.strip().split("\\s+");
+			if (fields.length == 2 && fields[1].equals("device") && physicalSerialCandidate(fields[0])) {
+				serials.add(fields[0]);
+			}
+		}
+		return serials;
+	}
+
+	private static boolean physicalSerialCandidate(String serial) {
+		return SERIAL.matcher(serial).matches() && !serial.startsWith("emulator-");
+	}
+
+	private static String runAdb(String... arguments) throws IOException {
+		var command = new ArrayList<String>();
+		command.add("adb");
+		command.addAll(List.of(arguments));
+		Process process;
+		try {
+			process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+		} catch (IOException failure) {
+			throw new IOException("Could not start adb. Add Android SDK Platform-Tools to PATH.", failure);
+		}
+		var capture = new FutureTask<>(() -> {
+			try (var stream = process.getInputStream()) {
+				return stream.readNBytes(MAX_ADB_OUTPUT_BYTES + 1);
+			}
+		});
+		Thread.startVirtualThread(capture);
+		try {
+			if (!process.waitFor(10, TimeUnit.SECONDS)) {
+				throw new IOException("ADB timed out.");
+			}
+			if (process.exitValue() != 0) {
+				throw new IOException("ADB could not complete the read. Check device connection and authorization.");
+			}
+			byte[] data = capture.get(1, TimeUnit.SECONDS);
+			if (data.length > MAX_ADB_OUTPUT_BYTES) {
+				throw new IOException("ADB returned too much output.");
+			}
+			return new String(data, StandardCharsets.UTF_8);
+		} catch (InterruptedException failure) {
+			Thread.currentThread().interrupt();
+			throw new IOException("ADB read interrupted.", failure);
+		} catch (ExecutionException | TimeoutException failure) {
+			throw new IOException("Could not read ADB output.", failure);
+		} finally {
+			process.destroyForcibly();
+			capture.cancel(true);
+		}
+	}
+
+	private record Device(String id, String serial) {
+		private synchronized Environment readEnvironment() throws IOException {
+			String[] fields = runAdb("-s", serial, "shell", "-n", "-T", READ_ENVIRONMENT).split("\\R", -1);
+			if (fields.length < 6) {
+				throw new IOException("Android environment information is unavailable for " + id + ".");
+			}
+			if (fields[0].equals("1") || fields[1].equals("1")) {
+				throw new IOException(id + " is an emulator. Use a physical Android device.");
+			}
+			String version = fields[2];
+			String sdk = fields[3];
+			String abis = fields[4].isEmpty() ? fields[5] : fields[4];
+			if (!version.matches("[A-Za-z0-9._-]{1,40}") || !sdk.matches("[1-9][0-9]{0,8}")
+				|| abis.length() > 128 || !abis.matches("[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*")) {
+				throw new IOException("Android environment information is invalid for " + id + ".");
+			}
+			return new Environment(id, version, Integer.parseInt(sdk), List.of(abis.split(",")));
+		}
+	}
+
+	record Environment(String deviceId, String androidVersion, int apiLevel, List<String> supportedAbis) {
+	}
+}

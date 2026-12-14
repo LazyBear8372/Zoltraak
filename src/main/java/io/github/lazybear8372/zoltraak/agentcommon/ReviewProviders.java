@@ -26,7 +26,6 @@ import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
 import io.github.lazybear8372.zoltraak.openrouter.OpenRouterChatClient;
-import io.github.lazybear8372.zoltraak.agentcommon.JadxReviewTools.MethodLookup;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,15 +38,16 @@ final class ReviewProviders {
 	private ReviewProviders() {
 	}
 
-	static String openAi(ReviewPrompt prompt, MethodLookup lookup, OpenAi client, String model, String effort)
+	static String openAi(ReviewPrompt prompt, ReviewTools tools, OpenAi client, String model, String effort)
 		throws IOException {
-		var tool = lookup.definition();
-		var parameters = FunctionTool.Parameters.builder();
-		tool.inputSchema().forEach((key, value) -> parameters.putAdditionalProperty(key, JsonValue.from(value)));
 		var request = client.requestBuilder(model, effort).instructions(prompt.systemPrompt())
-			.store(false).addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT)
-			.addTool(FunctionTool.builder().name(tool.name()).description(tool.description())
+			.store(false).addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT);
+		for (var tool : tools.definitions()) {
+			var parameters = FunctionTool.Parameters.builder();
+			tool.inputSchema().forEach((key, value) -> parameters.putAdditionalProperty(key, JsonValue.from(value)));
+			request.addTool(FunctionTool.builder().name(tool.name()).description(tool.description())
 				.parameters(parameters.build()).strict(true).build());
+		}
 
 		var input = new ArrayList<ResponseInputItem>();
 		for (String message : prompt.userMessages()) {
@@ -73,20 +73,21 @@ final class ReviewProviders {
 				item.functionCall().map(ResponseInputItem::ofFunctionCall).ifPresent(input::add);
 			}
 			for (var call : calls) {
-				var result = lookup.lookup(call.name().orElse(null), call.arguments().orElse(null));
+				var result = tools.call(call.name().orElse(null), call.arguments().orElse(null));
 				input.add(ResponseInputItem.ofFunctionCallOutput(ResponseInputItem.FunctionCallOutput.builder()
 					.callId(call.callIdOrThrow()).output(result.text()).build()));
 			}
 		}
 	}
 
-	static String claude(ReviewPrompt prompt, MethodLookup lookup, Claude client, String model, String effort)
+	static String claude(ReviewPrompt prompt, ReviewTools tools, Claude client, String model, String effort)
 		throws IOException {
-		var tool = lookup.definition();
-		var schema = com.anthropic.core.JsonValue.from(tool.inputSchema()).convert(com.anthropic.models.messages.Tool.InputSchema.class);
-		var request = client.requestBuilder(model, effort).system(prompt.systemPrompt()).maxTokens(8192)
-			.addTool(com.anthropic.models.messages.Tool.builder().name(tool.name()).description(tool.description())
+		var request = client.requestBuilder(model, effort).system(prompt.systemPrompt()).maxTokens(8192);
+		for (var tool : tools.definitions()) {
+			var schema = com.anthropic.core.JsonValue.from(tool.inputSchema()).convert(com.anthropic.models.messages.Tool.InputSchema.class);
+			request.addTool(com.anthropic.models.messages.Tool.builder().name(tool.name()).description(tool.description())
 				.inputSchema(schema).build());
+		}
 		prompt.userMessages().forEach(request::addUserMessage);
 		while (true) {
 			var response = client.sdk().messages().create(request.build());
@@ -101,7 +102,7 @@ final class ReviewProviders {
 			var results = new ArrayList<ContentBlockParam>();
 			for (var block : response.content()) {
 				block.toolUse().ifPresent(call -> {
-					var result = lookup.lookup(call.name(), call._input().convert(JsonNode.class));
+					var result = tools.call(call.name(), call._input().convert(JsonNode.class));
 					results.add(ContentBlockParam.ofToolResult(ToolResultBlockParam.builder().toolUseId(call.id())
 						.content(result.text()).isError(result.error()).build()));
 				});
@@ -113,13 +114,13 @@ final class ReviewProviders {
 		}
 	}
 
-	static String gemini(ReviewPrompt prompt, MethodLookup lookup, Gemini client, String model, String effort)
+	static String gemini(ReviewPrompt prompt, ReviewTools tools, Gemini client, String model, String effort)
 		throws IOException {
-		var tool = lookup.definition();
+		var functions = tools.definitions().stream().map(tool -> FunctionDeclaration.builder().name(tool.name())
+			.description(tool.description()).parametersJsonSchema(tool.inputSchema()).build()).toList();
 		var config = client.requestBuilder(effort)
 			.systemInstruction(Content.fromParts(Part.fromText(prompt.systemPrompt())))
-			.tools(Tool.builder().functionDeclarations(FunctionDeclaration.builder().name(tool.name())
-				.description(tool.description()).parametersJsonSchema(tool.inputSchema()).build()).build())
+			.tools(Tool.builder().functionDeclarations(functions).build())
 			.build();
 		var history = new ArrayList<Content>();
 		history.add(Content.builder().role("user").parts(prompt.userMessages().stream().map(Part::fromText).toList()).build());
@@ -145,7 +146,7 @@ final class ReviewProviders {
 			for (var call : calls) {
 				String name = call.name().filter(value -> !value.isBlank())
 					.orElseThrow(() -> new RequestException(Kind.INVALID_API_RESPONSE, "Gemini returned an unnamed tool call."));
-				var result = lookup.lookup(name, JSON.valueToTree(call.args().orElse(Map.of())));
+				var result = tools.call(name, JSON.valueToTree(call.args().orElse(Map.of())));
 				var functionResponse = FunctionResponse.builder().name(name)
 					.response(Map.of(result.error() ? "error" : "output", result.text()));
 				call.id().ifPresent(functionResponse::id);
@@ -155,13 +156,15 @@ final class ReviewProviders {
 		}
 	}
 
-	static String openRouter(ReviewPrompt prompt, MethodLookup lookup, OpenRouterChatClient client, String model, String effort)
+	static String openRouter(ReviewPrompt prompt, ReviewTools tools, OpenRouterChatClient client, String model, String effort)
 		throws IOException {
-		var tool = lookup.definition();
 		var request = client.request(model, effort);
 		request.putObject("provider").put("require_parameters", true);
-		request.putArray("tools").addObject().put("type", "function").putObject("function")
-			.put("name", tool.name()).put("description", tool.description()).set("parameters", JSON.valueToTree(tool.inputSchema()));
+		var declarations = request.putArray("tools");
+		for (var tool : tools.definitions()) {
+			declarations.addObject().put("type", "function").putObject("function")
+				.put("name", tool.name()).put("description", tool.description()).set("parameters", JSON.valueToTree(tool.inputSchema()));
+		}
 		var messages = request.putArray("messages");
 		messages.addObject().put("role", "system").put("content", prompt.systemPrompt());
 		for (String message : prompt.userMessages()) {
@@ -194,7 +197,7 @@ final class ReviewProviders {
 					throw new RequestException(Kind.INVALID_API_RESPONSE, "OpenRouter returned a tool call without an ID.");
 				}
 				var function = call.path("function");
-				var result = lookup.lookup(function.path("name").textValue(), function.path("arguments").textValue());
+				var result = tools.call(function.path("name").textValue(), function.path("arguments").textValue());
 				messages.addObject().put("role", "tool").put("tool_call_id", id).put("content", result.text());
 			}
 		}

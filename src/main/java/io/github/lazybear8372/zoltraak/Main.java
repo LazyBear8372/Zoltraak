@@ -1,5 +1,6 @@
 package io.github.lazybear8372.zoltraak;
 
+import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
 import io.github.lazybear8372.zoltraak.auditor.AuditWorkflow;
 import io.github.lazybear8372.zoltraak.auditor.AuditorAgent;
 import io.github.lazybear8372.zoltraak.auditor.FinalAuditReport;
@@ -22,7 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class Main {
-	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--taint-paths <taint-paths.json>] [--serve-jadx-mcp]";
+	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--dynamic] [--taint-paths <taint-paths.json>] [--serve-jadx-mcp]";
 
 	private Main() {
 	}
@@ -45,6 +46,10 @@ public final class Main {
 			if (verifiers.isEmpty() && !auditors.isEmpty()) {
 				throw new IllegalArgumentException("Configure at least one Verifier to use Auditor agents.");
 			}
+			if (options.dynamic() && verifiers.isEmpty()) {
+				throw new IllegalArgumentException("Configure at least one Verifier to use --dynamic.");
+			}
+			var devices = options.dynamic() ? AndroidDevices.discover() : AndroidDevices.disabled();
 			boolean reviewFailed = false;
 			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
 				Path androidJar = findAndroidJar();
@@ -81,7 +86,7 @@ public final class Main {
 								apk, identifier.vulnerabilityType(), taintPaths.flows().size(), report);
 						}
 					}
-					reviewFailed |= mapAndVerify(apk, reports, verifiers, auditors);
+					reviewFailed |= mapAndVerify(apk, reports, verifiers, auditors, devices);
 				}
 			}
 			if (reviewFailed) {
@@ -94,7 +99,7 @@ public final class Main {
 	}
 
 	private static boolean mapAndVerify(Path apk, Map<Path, TaintPaths> reports, List<VerifierAgent> verifiers,
-		List<AuditorAgent> auditors)
+		List<AuditorAgent> auditors, AndroidDevices devices)
 		throws IOException {
 		if (verifiers.isEmpty()) {
 			for (Path output : JavaMethodSlices.write(apk, reports)) {
@@ -117,12 +122,12 @@ public final class Main {
 					var verifier = verifiers.get(nextVerifier);
 					var flow = slices.flows().get(index);
 					String type = slices.vulnerabilityType();
-					var finding = verifier.review(output, index + 1, type, flow, server);
+					var finding = verifier.review(output, index + 1, type, flow, server, devices);
 					var auditor = auditors.isEmpty() ? null : auditors.get(nextAuditor);
 					AuditWorkflow.Result result = null;
 					if (auditor != null) {
-						result = AuditWorkflow.run(finding, reportObject -> auditor.audit(type, flow, reportObject, server),
-							(previous, feedback) -> verifier.revise(previous, feedback, type, flow, server));
+						result = AuditWorkflow.run(finding, reportObject -> auditor.audit(type, flow, reportObject, server, devices),
+							(previous, feedback) -> verifier.revise(previous, feedback, type, flow, server, devices));
 						finding = result.report();
 						nextAuditor = (nextAuditor + 1) % auditors.size();
 					}
@@ -193,6 +198,7 @@ public final class Main {
 		Path apkPath = null;
 		Path taintPaths = null;
 		boolean serveJadxMcp = false;
+		boolean dynamic = false;
 		for (int index = 0; index < args.length; index++) {
 			switch (args[index]) {
 				case "--apk" -> {
@@ -212,10 +218,14 @@ public final class Main {
 					}
 				}
 				case "--serve-jadx-mcp" -> serveJadxMcp = true;
+				case "--dynamic" -> dynamic = true;
 				default -> throw new IllegalArgumentException(USAGE);
 			}
 		}
-		return new Options(apkPath, taintPaths, serveJadxMcp);
+		if (dynamic && (taintPaths != null || serveJadxMcp)) {
+			throw new IllegalArgumentException("--dynamic requires the Verifier workflow.");
+		}
+		return new Options(apkPath, taintPaths, serveJadxMcp, dynamic);
 	}
 
 	private static Path findAndroidJar() throws IOException {
@@ -269,6 +279,6 @@ public final class Main {
 		return name != null && name.toString().toLowerCase(Locale.ROOT).endsWith(".apk");
 	}
 
-	private record Options(Path apkPath, Path taintPaths, boolean serveJadxMcp) {
+	private record Options(Path apkPath, Path taintPaths, boolean serveJadxMcp, boolean dynamic) {
 	}
 }

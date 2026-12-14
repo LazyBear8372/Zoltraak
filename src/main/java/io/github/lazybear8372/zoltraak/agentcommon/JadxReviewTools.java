@@ -1,8 +1,6 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.lazybear8372.zoltraak.RequestException;
 import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.modelcontextprotocol.client.McpClient;
@@ -19,7 +17,6 @@ import java.util.Map;
 
 final class JadxReviewTools {
 	private static final String METHOD_TOOL = "get_java_method";
-	private static final ObjectMapper JSON = new ObjectMapper();
 
 	private JadxReviewTools() {
 	}
@@ -56,38 +53,27 @@ final class JadxReviewTools {
 			return definition;
 		}
 
-		LookupResult lookup(String name, String arguments) {
-			try {
-				return lookup(name, arguments == null ? null : JSON.readTree(arguments));
-			} catch (JsonProcessingException failure) {
-				return new LookupResult("Supply the lookup arguments as a JSON object.", true);
-			}
-		}
-
-		LookupResult lookup(String name, JsonNode arguments) {
+		ReviewTools.Result lookup(String name, JsonNode arguments) {
 			if (!METHOD_TOOL.equals(name)) {
-				return new LookupResult("Unknown tool. Use " + METHOD_TOOL + ".", true);
+				return new ReviewTools.Result("Unknown tool. Use " + METHOD_TOOL + ".", true);
 			}
 			if (arguments == null || !arguments.isObject()) {
-				return new LookupResult("Supply the lookup arguments as a JSON object.", true);
+				return new ReviewTools.Result("Supply the lookup arguments as a JSON object.", true);
 			}
 			String className = arguments.path("originalClassName").textValue();
 			String signature = arguments.path("signature").textValue();
 			if (className == null || className.isBlank() || signature == null || signature.isBlank() || arguments.size() != 2) {
-				return new LookupResult("Supply originalClassName and signature as non-empty strings.", true);
+				return new ReviewTools.Result("Supply originalClassName and signature as non-empty strings.", true);
 			}
 			try {
 				var result = mcp.callTool(CallToolRequest.builder(METHOD_TOOL)
 					.arguments(Map.of("originalClassName", className, "signature", signature)).build());
 				return result.content().stream().filter(TextContent.class::isInstance).map(TextContent.class::cast)
-					.map(text -> new LookupResult(text.text(), Boolean.TRUE.equals(result.isError()))).findFirst()
-					.orElse(new LookupResult("JADX MCP returned no method text.", true));
+					.map(text -> new ReviewTools.Result(text.text(), Boolean.TRUE.equals(result.isError()))).findFirst()
+					.orElse(new ReviewTools.Result("JADX MCP returned no method text.", true));
 			} catch (McpError failure) {
-				return new LookupResult("JADX MCP lookup failed: " + failure.getMessage(), true);
+				return new ReviewTools.Result("JADX MCP lookup failed: " + failure.getMessage(), true);
 			}
 		}
-	}
-
-	record LookupResult(String text, boolean error) {
 	}
 }
