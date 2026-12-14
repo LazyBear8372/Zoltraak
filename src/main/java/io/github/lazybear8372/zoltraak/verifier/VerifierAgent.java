@@ -3,6 +3,8 @@ package io.github.lazybear8372.zoltraak.verifier;
 import static io.github.lazybear8372.zoltraak.AgentYaml.optionalText;
 import static io.github.lazybear8372.zoltraak.AgentYaml.requiredText;
 
+import io.github.lazybear8372.zoltraak.RequestException;
+import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
@@ -52,12 +54,12 @@ public record VerifierAgent(String id, String provider, String model, String rea
 
 	public String verify(String vulnerabilityType, Flow flow, JadxMcpServer server) throws IOException {
 		if (apiKey.isBlank()) {
-			throw new IllegalArgumentException("Set apiKey for " + this + " in verifier.agents.");
+			throw new RequestException(Kind.INVALID_CONFIGURATION, "The verifier API key is missing from verifier.agents.");
 		}
 		var prompt = VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow);
 		try (var client = IdentifierClient.create(provider, apiKey, "verifier.agents")) {
 			if (!client.supportsReasoningEffort(reasoningEffort)) {
-				throw new IllegalArgumentException("Unsupported reasoningEffort for " + this + ": " + reasoningEffort);
+				throw new RequestException(Kind.INVALID_CONFIGURATION, "The verifier reasoningEffort is unsupported by its provider.");
 			}
 			return VerifierHarness.run(server.endpoint(), lookup -> switch (client) {
 				case OpenAi openAi -> VerifierProviders.openAi(prompt, lookup, openAi, model, reasoningEffort);

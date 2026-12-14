@@ -1,7 +1,5 @@
 package io.github.lazybear8372.zoltraak.verifier;
 
-import static io.github.lazybear8372.zoltraak.verifier.VerifierHarness.requireFinding;
-
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.ToolResultBlockParam;
@@ -22,6 +20,8 @@ import com.openai.models.responses.ResponseInputItem;
 import com.openai.models.responses.ResponseOutputItem;
 import com.openai.models.responses.ResponseOutputMessage.Phase;
 import com.openai.models.responses.ResponseStatus;
+import io.github.lazybear8372.zoltraak.RequestException;
+import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
@@ -57,15 +57,15 @@ final class VerifierProviders {
 		while (true) {
 			var response = client.sdk().responses().create(request.input(ResponseCreateParams.Input.ofResponse(input)).build());
 			if (!ResponseStatus.COMPLETED.equals(response.status().orElse(null))) {
-				throw new IOException("Verifier response did not complete: " + response.status().map(Object::toString).orElse("unknown"));
+				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "OpenAI stopped before returning a complete verifier review.");
 			}
 			var output = response.outputOrThrow();
 			var calls = output.stream().filter(ResponseOutputItem::isFunctionCall).map(ResponseOutputItem::asFunctionCall).toList();
 			if (calls.isEmpty()) {
-				return requireFinding(output.stream().flatMap(item -> item.message().stream())
+				return output.stream().flatMap(item -> item.message().stream())
 					.filter(message -> Phase.FINAL_ANSWER.equals(message.phase().orElse(Phase.FINAL_ANSWER)))
 					.flatMap(message -> message.contentOrThrow().stream()).flatMap(content -> content.outputText().stream())
-					.flatMap(text -> text.text().stream()).collect(Collectors.joining("\n")));
+					.flatMap(text -> text.text().stream()).collect(Collectors.joining("\n"));
 			}
 			for (var item : output) {
 				item.message().map(ResponseInputItem::ofResponseOutputMessage).ifPresent(input::add);
@@ -92,11 +92,11 @@ final class VerifierProviders {
 			var response = client.sdk().messages().create(request.build());
 			var reason = response.stopReason().orElse(null);
 			if (StopReason.END_TURN.equals(reason)) {
-				return requireFinding(response.content().stream().flatMap(block -> block.text().stream())
-					.map(text -> text.text()).collect(Collectors.joining("\n")));
+				return response.content().stream().flatMap(block -> block.text().stream())
+					.map(text -> text.text()).collect(Collectors.joining("\n"));
 			}
 			if (!StopReason.TOOL_USE.equals(reason)) {
-				throw new IOException("Claude verifier response did not complete: " + reason);
+				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "Claude stopped before returning a complete verifier review.");
 			}
 			var results = new ArrayList<ContentBlockParam>();
 			for (var block : response.content()) {
@@ -107,7 +107,7 @@ final class VerifierProviders {
 				});
 			}
 			if (results.isEmpty()) {
-				throw new IOException("Claude verifier returned no tool calls.");
+				throw new RequestException(Kind.INVALID_API_RESPONSE, "Claude indicated tool use without returning any tool calls.");
 			}
 			request.addMessage(response).addUserMessageOfContentBlockParams(results);
 		}
@@ -127,23 +127,24 @@ final class VerifierProviders {
 			var response = client.sdk().models.generateContent(model, history, config);
 			var candidates = response.candidates().orElse(List.of());
 			if (candidates.isEmpty()) {
-				throw new IOException("Gemini verifier returned no candidates.");
+				throw new RequestException(Kind.INVALID_API_RESPONSE, "Gemini returned no completion candidates.");
 			}
 			var candidate = candidates.getFirst();
 			var reason = candidate.finishReason().orElse(null);
 			if (reason == null || reason.knownEnum() != FinishReason.Known.STOP) {
-				throw new IOException("Gemini verifier response did not complete: " + reason);
+				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "Gemini stopped before returning a complete verifier review.");
 			}
 			var calls = response.functionCalls();
 			if (calls.isEmpty()) {
-				return requireFinding(response.text());
+				return response.text();
 			}
-			var assistant = candidate.content().orElseThrow(() -> new IOException("Gemini verifier returned no model turn."));
+			var assistant = candidate.content().orElseThrow(() ->
+				new RequestException(Kind.INVALID_API_RESPONSE, "Gemini returned tool calls without a model turn."));
 			history.add(assistant);
 			var results = new ArrayList<Part>();
 			for (var call : calls) {
 				String name = call.name().filter(value -> !value.isBlank())
-					.orElseThrow(() -> new IOException("Gemini verifier returned an unnamed tool call."));
+					.orElseThrow(() -> new RequestException(Kind.INVALID_API_RESPONSE, "Gemini returned an unnamed tool call."));
 				var result = lookup.lookup(name, JSON.valueToTree(call.args().orElse(Map.of())));
 				var functionResponse = FunctionResponse.builder().name(name)
 					.response(Map.of(result.error() ? "error" : "output", result.text()));
@@ -171,17 +172,26 @@ final class VerifierProviders {
 			var message = choice.path("message");
 			String reason = choice.path("finish_reason").asText();
 			if (reason.equals("stop")) {
-				return requireFinding(message.path("content").textValue());
+				return message.path("content").textValue();
 			}
 			var calls = message.path("tool_calls");
-			if (!reason.equals("tool_calls") || !calls.isArray() || calls.isEmpty()) {
-				throw new IOException("OpenRouter verifier response did not complete.");
+			if (!reason.equals("tool_calls")) {
+				String detail = switch (reason) {
+					case "length" -> "OpenRouter reached the output token limit.";
+					case "content_filter" -> "OpenRouter filtered the model response.";
+					case "error" -> "OpenRouter reported an error while generating the model response.";
+					default -> "OpenRouter stopped before returning a complete verifier review.";
+				};
+				throw new RequestException(Kind.INCOMPLETE_RESPONSE, detail);
+			}
+			if (!calls.isArray() || calls.isEmpty()) {
+				throw new RequestException(Kind.INVALID_API_RESPONSE, "OpenRouter indicated tool use without returning any tool calls.");
 			}
 			messages.add(message);
 			for (var call : calls) {
 				String id = call.path("id").textValue();
 				if (id == null || id.isBlank()) {
-					throw new IOException("OpenRouter verifier returned a tool call without an ID.");
+					throw new RequestException(Kind.INVALID_API_RESPONSE, "OpenRouter returned a tool call without an ID.");
 				}
 				var function = call.path("function");
 				var result = lookup.lookup(function.path("name").textValue(), function.path("arguments").textValue());

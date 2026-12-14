@@ -3,6 +3,8 @@ package io.github.lazybear8372.zoltraak.verifier;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.lazybear8372.zoltraak.RequestException;
+import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
@@ -29,18 +31,11 @@ final class VerifierHarness {
 		try (var mcp = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(30)).build()) {
 			mcp.initialize();
 			var tool = mcp.listTools().tools().stream().filter(t -> METHOD_TOOL.equals(t.name())).findFirst()
-				.orElseThrow(() -> new IOException("JADX MCP does not provide " + METHOD_TOOL + "."));
+				.orElseThrow(() -> new RequestException(Kind.JADX_MCP_ERROR, "JADX MCP does not provide " + METHOD_TOOL + "."));
 			return review.run(new MethodLookup(mcp, tool));
 		} catch (McpError failure) {
-			throw new IOException("Could not connect to JADX MCP: " + failure.getMessage(), failure);
+			throw new RequestException(Kind.JADX_MCP_ERROR, "Could not initialize the verifier's JADX MCP session.", failure);
 		}
-	}
-
-	static String requireFinding(String finding) throws IOException {
-		if (finding == null || finding.isBlank()) {
-			throw new IOException("Verifier returned no findings.");
-		}
-		return finding;
 	}
 
 	@FunctionalInterface

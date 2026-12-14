@@ -30,15 +30,19 @@ public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 		Use SUPPORTED when the static evidence supports the hypothesis, NOT_SUPPORTED when the evidence rules it out
 		for this path, or INSUFFICIENT_EVIDENCE when the supplied evidence cannot resolve it.
 		If a mapping or method lookup failure prevents a determination, use INSUFFICIENT_EVIDENCE and cite the affected
-		slice in limitations. Use the position from each method_slice as its 1-based slicePosition.
-		Use a non-empty summary and non-empty finding and reason strings. Use an empty array when there are no entries.
+		slice in limitations. Use a non-empty summary for the verdict and any limitations that apply to the whole path.
+		Each evidence entry has exactly two keys, slicePosition and finding. The finding is a non-empty string.
+		Return "evidence": [] when there is no evidence to cite.
+		Each limitations entry has exactly two keys, slicePosition and reason. The reason is a non-empty string.
+		Return "limitations": [] when there are no slice-specific limitations.
+		In both arrays, use a JSON integer slicePosition from 1 through the sliceCount in end_of_flow.
 
 		Example response for a lookup failure:
 		{
 			"verdict": "INSUFFICIENT_EVIDENCE",
 			"summary": "The supplied path lacks the method body needed to assess the data flow.",
-			"evidence": [],
-			"limitations": [{"slicePosition": 1, "reason": "The Java method body was unavailable."}]
+			"evidence": [{"slicePosition": 1, "finding": "The tracked value is passed to the next method."}],
+			"limitations": [{"slicePosition": 2, "reason": "The Java method body was unavailable."}]
 		}
 		""";
 
