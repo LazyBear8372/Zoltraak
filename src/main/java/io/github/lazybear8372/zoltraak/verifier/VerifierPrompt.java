@@ -10,7 +10,7 @@ import java.util.List;
 public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 	private static final ObjectMapper JSON = new ObjectMapper();
 	private static final String SYSTEM_PROMPT = """
-		You are a defensive Android code reviewer assessing one static data-flow path.
+		You are a defensive Android code reviewer assessing one data-flow path.
 		The suspected vulnerability type is %s.
 
 		You will receive one JSON user message with type "method_slice" for each method slice, in path order.
@@ -22,11 +22,11 @@ public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 		For mapped slices, pass slice.javaMethod.originalClassName as originalClassName and slice.javaMethod.signature as signature.
 		Use the complete signature, including the DEX descriptor.
 
-		Assess whether the supplied static evidence supports the suspected vulnerability.
-		Base the verdict on static findings, cite supporting slice positions, and record gaps that limit the conclusion.
+		Assess whether the available evidence supports the suspected vulnerability.
+		Cite supporting slice positions and record gaps that limit the conclusion.
 
 		Return exactly one JSON object with verdict, summary, evidence, and limitations.
-		Use SUPPORTED when the static evidence supports the hypothesis, NOT_SUPPORTED when the evidence rules it out
+		Use SUPPORTED when the evidence supports the hypothesis, NOT_SUPPORTED when the evidence rules it out
 		for this path, or INSUFFICIENT_EVIDENCE when the supplied evidence cannot resolve it.
 		If a mapping or method lookup failure prevents a determination, use INSUFFICIENT_EVIDENCE and cite the affected
 		slice in limitations. Use a non-empty summary for the verdict and any limitations that apply to the whole path.
