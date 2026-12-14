@@ -13,6 +13,7 @@ import java.util.Map;
 
 public final class JavaMethodSlices {
 	public static final String TAINT_PATHS_SUFFIX = "taint-paths.json";
+	public static final String JAVA_SLICES_SUFFIX = "java-slices.json";
 
 	private JavaMethodSlices() {
 	}
@@ -57,7 +58,7 @@ public final class JavaMethodSlices {
 			throw new IllegalArgumentException("Expected a taint-paths.json report: " + input);
 		}
 		String prefix = name.substring(0, name.length() - TAINT_PATHS_SUFFIX.length());
-		Path output = input.resolveSibling(prefix + "java-slices.json");
+		Path output = input.resolveSibling(prefix + JAVA_SLICES_SUFFIX);
 		JsonReports.write(output, report);
 		return output;
 	}
