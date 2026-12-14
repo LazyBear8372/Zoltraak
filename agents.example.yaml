@@ -7,6 +7,14 @@ sourceSinkIdentifier:
       reasoningEffort: medium
       apiKey: ""
 
+    # OpenRouter를 사용하려면 이 예시의 주석을 해제하고 apiKey를 입력하세요.
+    # - vulnerabilityType: Intent
+    #   additionalPrompt: ""
+    #   provider: openrouter
+    #   model: openai/gpt-oss-120b
+    #   reasoningEffort: default
+    #   apiKey: ""
+
 verifier:
   agents:
     - provider: openai

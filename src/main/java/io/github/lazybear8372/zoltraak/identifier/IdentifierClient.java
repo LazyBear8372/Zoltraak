@@ -15,22 +15,26 @@ import com.openai.models.ReasoningEffort;
 import com.openai.models.responses.ResponseCreateParams;
 import com.openai.responses.OpenAIResponsesClient;
 import com.openai.responses.okhttp.OpenAIResponsesOkHttpClient;
+import java.io.IOException;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
-public sealed interface IdentifierClient extends AutoCloseable {
+public sealed interface IdentifierClient extends AutoCloseable
+	permits IdentifierClient.OpenAi, IdentifierClient.Claude, IdentifierClient.Gemini, OpenRouterIdentifierClient {
 	static IdentifierClient create(String provider, String apiKey, String location) {
 		return switch (provider) {
 			case "openai" -> new OpenAi(OpenAIResponsesOkHttpClient.builder().apiKey(apiKey).build());
 			case "anthropic" -> new Claude(AnthropicOkHttpClient.builder().apiKey(apiKey).build());
 			case "google" -> new Gemini(Client.builder().enterprise(false).apiKey(apiKey).build());
-			default -> throw new IllegalArgumentException(location + ".provider must be openai, anthropic, or google.");
+			case "openrouter" -> new OpenRouterIdentifierClient(apiKey, OpenRouterIdentifierClient.CHAT_COMPLETIONS);
+			default -> throw new IllegalArgumentException(
+				location + ".provider must be openai, anthropic, google, or openrouter.");
 		};
 	}
 
 	boolean supportsReasoningEffort(String effort);
 
-	String classify(String model, String effort, String instructions, String input);
+	String classify(String model, String effort, String instructions, String input) throws IOException;
 
 	@Override
 	void close();
