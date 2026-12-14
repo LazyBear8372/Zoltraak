@@ -15,6 +15,7 @@ import com.openai.models.ReasoningEffort;
 import com.openai.models.responses.ResponseCreateParams;
 import com.openai.responses.OpenAIResponsesClient;
 import com.openai.responses.okhttp.OpenAIResponsesOkHttpClient;
+import io.github.lazybear8372.zoltraak.openrouter.OpenRouterChatClient;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -26,7 +27,7 @@ public sealed interface IdentifierClient extends AutoCloseable
 			case "openai" -> new OpenAi(OpenAIResponsesOkHttpClient.builder().apiKey(apiKey).build());
 			case "anthropic" -> new Claude(AnthropicOkHttpClient.builder().apiKey(apiKey).build());
 			case "google" -> new Gemini(Client.builder().enterprise(false).apiKey(apiKey).build());
-			case "openrouter" -> new OpenRouterIdentifierClient(apiKey, OpenRouterIdentifierClient.CHAT_COMPLETIONS);
+			case "openrouter" -> new OpenRouterIdentifierClient(new OpenRouterChatClient(apiKey));
 			default -> throw new IllegalArgumentException(
 				location + ".provider must be openai, anthropic, google, or openrouter.");
 		};
