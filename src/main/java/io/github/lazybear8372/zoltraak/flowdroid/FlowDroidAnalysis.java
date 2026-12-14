@@ -1,6 +1,5 @@
 package io.github.lazybear8372.zoltraak.flowdroid;
 
-import io.github.lazybear8372.zoltraak.JsonReports;
 import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths.Endpoint;
 import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths.PathStep;
 import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths.TaintFlow;
@@ -29,8 +28,8 @@ public final class FlowDroidAnalysis {
 		this.androidJar = androidJar;
 	}
 
-	public int analyze(Path apk, ISourceSinkDefinitionProvider definitions, Path sourceSinkXml, String vulnerabilityType,
-		Path output) throws IOException {
+	public TaintPaths analyze(Path apk, ISourceSinkDefinitionProvider definitions, Path sourceSinkXml, String vulnerabilityType)
+		throws IOException {
 		List<TaintFlow> flows = new ArrayList<>();
 		InfoflowResults results;
 		try {
@@ -65,9 +64,7 @@ public final class FlowDroidAnalysis {
 				+ " (termination state " + results.getTerminationState() + ").");
 		}
 
-		var report = new TaintPaths(apk.toString(), vulnerabilityType, sourceSinkXml.toString(), flows);
-		JsonReports.write(output, report);
-		return flows.size();
+		return new TaintPaths(apk.toString(), vulnerabilityType, sourceSinkXml.toString(), flows);
 	}
 
 	private static TaintFlow toTaintFlow(IInfoflowCFG cfg, DataFlowResult flow) {

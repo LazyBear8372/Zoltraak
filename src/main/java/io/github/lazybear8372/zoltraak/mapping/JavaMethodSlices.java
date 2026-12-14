@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public final class JavaMethodSlices {
 	public static final String TAINT_PATHS_SUFFIX = "taint-paths.json";
@@ -16,15 +17,15 @@ public final class JavaMethodSlices {
 	private JavaMethodSlices() {
 	}
 
-	public static List<Path> write(Path apk, List<Path> inputs) throws IOException {
+	public static List<Path> write(Path apk, Map<Path, TaintPaths> inputs) throws IOException {
 		if (inputs.isEmpty()) {
 			return List.of();
 		}
 		try (var jadx = JadxOutput.decompile(apk)) {
 			var index = new JadxMethodIndex(jadx.sources());
 			var outputs = new ArrayList<Path>();
-			for (Path input : inputs) {
-				outputs.add(writeReport(apk, input, JsonReports.read(input, TaintPaths.class), index));
+			for (var input : inputs.entrySet()) {
+				outputs.add(writeReport(apk, input.getKey(), input.getValue(), index));
 			}
 			return List.copyOf(outputs);
 		}
