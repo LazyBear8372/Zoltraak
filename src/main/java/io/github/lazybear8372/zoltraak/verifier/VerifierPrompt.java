@@ -23,7 +23,7 @@ public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 		Use the complete signature, including the DEX descriptor.
 
 		Assess whether the supplied static evidence supports the suspected vulnerability.
-		Limit the report to static findings, supporting slice positions, and any gaps that limit your conclusion.
+		Base the verdict on static findings, cite supporting slice positions, and record gaps that limit the conclusion.
 
 		Return exactly one JSON object with verdict, summary, evidence, and limitations.
 		Use SUPPORTED when the static evidence supports the hypothesis, NOT_SUPPORTED when the evidence rules it out

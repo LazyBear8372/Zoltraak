@@ -94,12 +94,13 @@ flowchart TB
 
 - `--apk <APK 경로>`로 APK 하나를 지정한다. `apks/` 밖의 APK를 처리할 때 사용한다.
 - `--taint-paths <taint path json>`로 기존 FlowDroid의 `*.taint-paths.json`을 다시 매핑해 같은 디렉터리에 `*.java-slices.json`을 생성한다.
+- `--dynamic`으로 Verifier와 Auditor의 읽기 전용 실물 기기 환경 조회를 켠다. 기본값은 정적 검증이다. 실행 시 ADB에 연결되고 인증된 실물 기기를 자동으로 찾는다. 에이전트는 `device-1`, `device-2` 같은 실행별 별칭으로 Android 버전, API 레벨, ABI를 조회할 수 있다. 기기 환경은 적용 범위를 판단할 때 참고하며 판정은 정적 근거로 작성한다.
 
 ## Orchestrator Program
 
 - FlowDroid가 만들어준 taint 경로를 알맞는 Verifier Agent에게 제공한다.
 - 검증 에이전트와 감사 에이전트 사이의 보고서 전달 및 재검증 요청을 프로그램 코드가 중계한다.
-- 여러 검증 에이전트가 공유하는 실물 기기의 할당, 대기, 반환을 관리한다. 한 기기는 한 번에 하나의 검증 작업에 할당한다.
+- 여러 검증 에이전트가 연결된 실물 기기를 공유한다. 한 기기는 한 번에 하나의 환경 조회를 처리한다.
 
 ## Git Convention
 

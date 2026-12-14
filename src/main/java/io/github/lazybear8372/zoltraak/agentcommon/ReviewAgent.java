@@ -40,6 +40,10 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 	}
 
 	public String request(String role, ReviewPrompt prompt, URI endpoint) throws IOException {
+		return request(role, prompt, endpoint, AndroidDevices.disabled());
+	}
+
+	public String request(String role, ReviewPrompt prompt, URI endpoint, AndroidDevices devices) throws IOException {
 		String section = role + ".agents";
 		if (apiKey.isBlank()) {
 			throw new RequestException(Kind.INVALID_CONFIGURATION, "The API key is missing from " + section + ".");
@@ -48,12 +52,16 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 			if (!client.supportsReasoningEffort(reasoningEffort)) {
 				throw new RequestException(Kind.INVALID_CONFIGURATION, "The reasoningEffort in " + section + " is unsupported.");
 			}
-			return JadxReviewTools.run(endpoint, lookup -> switch (client) {
-				case OpenAi openAi -> ReviewProviders.openAi(prompt, lookup, openAi, model, reasoningEffort);
-				case Claude claude -> ReviewProviders.claude(prompt, lookup, claude, model, reasoningEffort);
-				case Gemini gemini -> ReviewProviders.gemini(prompt, lookup, gemini, model, reasoningEffort);
-				case OpenRouterIdentifierClient openRouter ->
-					ReviewProviders.openRouter(prompt, lookup, openRouter.chat(), model, reasoningEffort);
+			var requestPrompt = prompt.withDeviceGuidance(devices);
+			return JadxReviewTools.run(endpoint, lookup -> {
+				var tools = new ReviewTools(lookup, devices);
+				return switch (client) {
+					case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort);
+					case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort);
+					case Gemini gemini -> ReviewProviders.gemini(requestPrompt, tools, gemini, model, reasoningEffort);
+					case OpenRouterIdentifierClient openRouter ->
+						ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), model, reasoningEffort);
+				};
 			});
 		}
 	}

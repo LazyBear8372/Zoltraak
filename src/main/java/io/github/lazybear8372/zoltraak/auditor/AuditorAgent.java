@@ -1,6 +1,7 @@
 package io.github.lazybear8372.zoltraak.auditor;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
 import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
@@ -20,7 +21,7 @@ public record AuditorAgent(ReviewAgent agent) {
 
 		Check whether the verdict follows from the cited slices, source-to-sink flow, and stated limitations.
 		Use the read-only JADX MCP tool get_java_method to independently inspect any method body needed for the review.
-		For a mapped slice, use its originalClassName and full DEX signature. Limit your assessment to static evidence.
+		For a mapped slice, use its originalClassName and full DEX signature. Base the audit decision on static evidence.
 
 		Return exactly one JSON object with decision, summary, and concerns.
 		APPROVE means the Verifier's assessment is supported and its limitations are adequate.
@@ -44,7 +45,12 @@ public record AuditorAgent(ReviewAgent agent) {
 	}
 
 	public AuditDecision audit(String vulnerabilityType, Flow flow, VerifierReport report, JadxMcpServer server) throws IOException {
-		return AuditDecision.parse(agent.request("auditor", prompt(vulnerabilityType, flow, report), server.endpoint()),
+		return audit(vulnerabilityType, flow, report, server, AndroidDevices.disabled());
+	}
+
+	public AuditDecision audit(String vulnerabilityType, Flow flow, VerifierReport report, JadxMcpServer server,
+		AndroidDevices devices) throws IOException {
+		return AuditDecision.parse(agent.request("auditor", prompt(vulnerabilityType, flow, report), server.endpoint(), devices),
 			flow.slices().size());
 	}
 
