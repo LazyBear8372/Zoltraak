@@ -31,18 +31,22 @@ public final class JadxMcpServer implements AutoCloseable {
 	private final McpSyncServer mcp;
 	private boolean closed;
 
-	private JadxMcpServer(Path apk, JadxOutput output) throws IOException {
+	private JadxMcpServer(Path apk, JadxOutput output, boolean sweepIdleSessions) throws IOException {
 		this.apk = apk;
 		this.output = output;
 		methods = new JadxMethodIndex(output.sources());
 
-		var transport = HttpServletStreamableServerTransportProvider.builder()
+		var transportBuilder = HttpServletStreamableServerTransportProvider.builder()
 			.mcpEndpoint(ENDPOINT)
 			.httpHeaderValidator(DefaultServerTransportSecurityValidator.builder()
 				.allowedHost(LOOPBACK + ":*")
 				.allowedOrigin("http://" + LOOPBACK + ":*")
-				.build())
-			.build();
+				.build());
+		if (!sweepIdleSessions) {
+			// MCP SDK 2.2.0 leaves the session sweeper thread alive after shutdown.
+			transportBuilder.sessionSweepInterval(null);
+		}
+		var transport = transportBuilder.build();
 		connector.setHost(LOOPBACK);
 		http.addConnector(connector);
 		var context = new ServletContextHandler("/");
@@ -70,10 +74,18 @@ public final class JadxMcpServer implements AutoCloseable {
 	}
 
 	public static JadxMcpServer start(Path apk) throws IOException {
+		return start(apk, true);
+	}
+
+	public static JadxMcpServer startForMapping(Path apk) throws IOException {
+		return start(apk, false);
+	}
+
+	private static JadxMcpServer start(Path apk, boolean sweepIdleSessions) throws IOException {
 		JadxOutput output = JadxOutput.decompile(apk);
 		JadxMcpServer server;
 		try {
-			server = new JadxMcpServer(apk, output);
+			server = new JadxMcpServer(apk, output, sweepIdleSessions);
 		} catch (IOException | RuntimeException failure) {
 			closeAfterFailure(output, failure);
 			throw failure;
