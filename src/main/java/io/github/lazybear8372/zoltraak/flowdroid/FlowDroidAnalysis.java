@@ -19,6 +19,7 @@ import soot.jimple.infoflow.results.AbstractResultSourceSinkInfo;
 import soot.jimple.infoflow.results.DataFlowResult;
 import soot.jimple.infoflow.results.InfoflowResults;
 import soot.jimple.infoflow.solver.cfg.IInfoflowCFG;
+import soot.jimple.infoflow.sourcesSinks.definitions.ISourceSinkDefinitionProvider;
 import soot.jimple.infoflow.sourcesSinks.definitions.MethodSourceSinkDefinition;
 
 public final class FlowDroidAnalysis {
@@ -28,7 +29,8 @@ public final class FlowDroidAnalysis {
 		this.androidJar = androidJar;
 	}
 
-	public int analyze(Path apk, Path sourceSinkXml, String vulnerabilityType, Path output) throws IOException {
+	public int analyze(Path apk, ISourceSinkDefinitionProvider definitions, Path sourceSinkXml, String vulnerabilityType,
+		Path output) throws IOException {
 		List<TaintFlow> flows = new ArrayList<>();
 		InfoflowResults results;
 		try {
@@ -46,7 +48,7 @@ public final class FlowDroidAnalysis {
 					}
 				}
 			});
-			results = application.runInfoflow(sourceSinkXml.toFile());
+			results = application.runInfoflow(definitions);
 		} catch (IOException | URISyntaxException | RuntimeException failure) {
 			throw new IOException("FlowDroid failed for " + apk + " with " + sourceSinkXml + ": "
 				+ failure.getMessage(), failure);
