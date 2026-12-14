@@ -92,7 +92,11 @@ public final class JadxMcpServer implements AutoCloseable {
 	}
 
 	public Path writeSlices(Path input, TaintPaths taintPaths) throws IOException {
-		return JavaMethodSlices.writeReport(apk, input, taintPaths, methods);
+		return JavaMethodSlices.writeReport(mapSlices(input, taintPaths));
+	}
+
+	public JavaMethodSlices.Report mapSlices(Path input, TaintPaths taintPaths) throws IOException {
+		return JavaMethodSlices.map(apk, input, taintPaths, methods);
 	}
 
 	public void awaitShutdown() throws InterruptedException {
