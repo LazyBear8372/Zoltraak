@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.lazybear8372.zoltraak.JsonReports;
 import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
-import io.github.lazybear8372.zoltraak.review.ReviewJson;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewJson;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;

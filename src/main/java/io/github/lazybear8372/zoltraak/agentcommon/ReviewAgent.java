@@ -1,4 +1,4 @@
-package io.github.lazybear8372.zoltraak.review;
+package io.github.lazybear8372.zoltraak.agentcommon;
 
 import static io.github.lazybear8372.zoltraak.AgentYaml.optionalText;
 import static io.github.lazybear8372.zoltraak.AgentYaml.requiredText;

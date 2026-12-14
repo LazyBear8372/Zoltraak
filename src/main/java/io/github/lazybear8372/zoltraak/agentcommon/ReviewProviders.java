@@ -1,4 +1,4 @@
-package io.github.lazybear8372.zoltraak.review;
+package io.github.lazybear8372.zoltraak.agentcommon;
 
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.StopReason;
@@ -26,7 +26,7 @@ import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
 import io.github.lazybear8372.zoltraak.openrouter.OpenRouterChatClient;
-import io.github.lazybear8372.zoltraak.review.JadxReviewTools.MethodLookup;
+import io.github.lazybear8372.zoltraak.agentcommon.JadxReviewTools.MethodLookup;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;

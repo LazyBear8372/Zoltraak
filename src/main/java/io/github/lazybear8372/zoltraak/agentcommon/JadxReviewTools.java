@@ -1,4 +1,4 @@
-package io.github.lazybear8372.zoltraak.review;
+package io.github.lazybear8372.zoltraak.agentcommon;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;

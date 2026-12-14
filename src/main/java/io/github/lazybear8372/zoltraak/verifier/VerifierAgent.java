@@ -2,8 +2,8 @@ package io.github.lazybear8372.zoltraak.verifier;
 
 import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
-import io.github.lazybear8372.zoltraak.review.ReviewAgent;
-import io.github.lazybear8372.zoltraak.review.ReviewPrompt;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewPrompt;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;

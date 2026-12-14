@@ -2,7 +2,7 @@ package io.github.lazybear8372.zoltraak.auditor;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.lazybear8372.zoltraak.review.ReviewJson;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewJson;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
