@@ -35,5 +35,24 @@ verifier:
       additionalPrompt: ""
       apiKey: ""
 
+    # 사용하려는 Verifier의 주석을 해제하고 apiKey를 입력하세요.
+    # - provider: openrouter
+    #   model: qwen/qwen4-max
+    #   reasoningEffort: default
+    #   additionalPrompt: ""
+    #   apiKey: ""
+    #
+    # - provider: anthropic
+    #   model: claude-sonnet-5-5
+    #   reasoningEffort: default
+    #   additionalPrompt: ""
+    #   apiKey: ""
+    #
+    # - provider: google
+    #   model: gemini-3.8-flash
+    #   reasoningEffort: default
+    #   additionalPrompt: ""
+    #   apiKey: ""
+
 auditor:
   agents: []

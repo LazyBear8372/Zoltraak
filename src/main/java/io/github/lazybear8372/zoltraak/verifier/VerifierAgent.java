@@ -3,8 +3,11 @@ package io.github.lazybear8372.zoltraak.verifier;
 import static io.github.lazybear8372.zoltraak.AgentYaml.optionalText;
 import static io.github.lazybear8372.zoltraak.AgentYaml.requiredText;
 
-import com.openai.responses.okhttp.OpenAIResponsesOkHttpClient;
+import io.github.lazybear8372.zoltraak.identifier.IdentifierClient;
+import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
+import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
+import io.github.lazybear8372.zoltraak.identifier.OpenRouterIdentifierClient;
 import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
 import java.io.IOException;
@@ -35,19 +38,21 @@ public record VerifierAgent(String provider, String model, String reasoningEffor
 	}
 
 	public String verify(String vulnerabilityType, Flow flow, JadxMcpServer server) throws IOException {
-		if (!provider.equals("openai")) {
-			throw new IllegalArgumentException("Unsupported verifier provider: " + provider);
-		}
 		if (apiKey.isBlank()) {
 			throw new IllegalArgumentException("Set apiKey for " + this + " in verifier.agents.");
 		}
 		var prompt = VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow);
-		try (var client = new OpenAi(OpenAIResponsesOkHttpClient.builder().apiKey(apiKey).build())) {
+		try (var client = IdentifierClient.create(provider, apiKey, "verifier.agents")) {
 			if (!client.supportsReasoningEffort(reasoningEffort)) {
 				throw new IllegalArgumentException("Unsupported reasoningEffort for " + this + ": " + reasoningEffort);
 			}
-			return VerifierHarness.run(prompt, server.endpoint(), client.requestBuilder(model, reasoningEffort),
-				client.sdk().responses()::create);
+			return VerifierHarness.run(server.endpoint(), lookup -> switch (client) {
+				case OpenAi openAi -> VerifierProviders.openAi(prompt, lookup, openAi, model, reasoningEffort);
+				case Claude claude -> VerifierProviders.claude(prompt, lookup, claude, model, reasoningEffort);
+				case Gemini gemini -> VerifierProviders.gemini(prompt, lookup, gemini, model, reasoningEffort);
+				case OpenRouterIdentifierClient openRouter ->
+					VerifierProviders.openRouter(prompt, lookup, openRouter.chat(), model, reasoningEffort);
+			});
 		}
 	}
 
