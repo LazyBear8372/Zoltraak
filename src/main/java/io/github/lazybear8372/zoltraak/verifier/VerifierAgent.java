@@ -1,20 +1,11 @@
 package io.github.lazybear8372.zoltraak.verifier;
 
-import static io.github.lazybear8372.zoltraak.AgentYaml.optionalText;
-import static io.github.lazybear8372.zoltraak.AgentYaml.requiredText;
-
-import io.github.lazybear8372.zoltraak.RequestException;
-import io.github.lazybear8372.zoltraak.RequestException.Kind;
-import io.github.lazybear8372.zoltraak.identifier.IdentifierClient;
-import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
-import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
-import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
-import io.github.lazybear8372.zoltraak.identifier.OpenRouterIdentifierClient;
 import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewPrompt;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -25,25 +16,10 @@ public record VerifierAgent(String id, String provider, String model, String rea
 	}
 
 	public static List<VerifierAgent> fromYaml(Map<?, ?> root) {
-		if (!root.containsKey("verifier")) {
-			return List.of();
-		}
-		if (!(root.get("verifier") instanceof Map<?, ?> verifier)
-			|| !(verifier.get("agents") instanceof List<?> entries)) {
-			throw new IllegalArgumentException("verifier.agents must be a YAML list.");
-		}
-		var agents = new ArrayList<VerifierAgent>(entries.size());
-		for (int index = 0; index < entries.size(); index++) {
-			String location = "verifier.agents[" + index + "]";
-			if (!(entries.get(index) instanceof Map<?, ?> entry)) {
-				throw new IllegalArgumentException(location + " must be a YAML mapping.");
-			}
-			String id = "verifier-" + (index + 1);
-			agents.add(new VerifierAgent(id, requiredText(entry, "provider", location), requiredText(entry, "model", location),
-				requiredText(entry, "reasoningEffort", location), optionalText(entry, "additionalPrompt", location),
-				optionalText(entry, "apiKey", location)));
-		}
-		return List.copyOf(agents);
+		return ReviewAgent.fromYaml(root, "verifier").stream()
+			.map(agent -> new VerifierAgent(agent.id(), agent.provider(), agent.model(), agent.reasoningEffort(),
+				agent.additionalPrompt(), agent.apiKey()))
+			.toList();
 	}
 
 	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, JadxMcpServer server) {
@@ -52,23 +28,21 @@ public record VerifierAgent(String id, String provider, String model, String rea
 		return VerifierReport.collect(reference, agent, flow.slices().size(), () -> verify(vulnerabilityType, flow, server));
 	}
 
+	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxMcpServer server) {
+		if (!id.equals(previous.verifier().id())) {
+			throw new IllegalArgumentException("Audit feedback must be routed to the Verifier that wrote the report.");
+		}
+		return VerifierReport.collect(previous.flow(), previous.verifier(), flow.slices().size(), () ->
+			request(VerifierPrompt.revision(vulnerabilityType, additionalPrompt, flow, previous.context(), feedback), server));
+	}
+
 	public String verify(String vulnerabilityType, Flow flow, JadxMcpServer server) throws IOException {
-		if (apiKey.isBlank()) {
-			throw new RequestException(Kind.INVALID_CONFIGURATION, "The verifier API key is missing from verifier.agents.");
-		}
-		var prompt = VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow);
-		try (var client = IdentifierClient.create(provider, apiKey, "verifier.agents")) {
-			if (!client.supportsReasoningEffort(reasoningEffort)) {
-				throw new RequestException(Kind.INVALID_CONFIGURATION, "The verifier reasoningEffort is unsupported by its provider.");
-			}
-			return VerifierHarness.run(server.endpoint(), lookup -> switch (client) {
-				case OpenAi openAi -> VerifierProviders.openAi(prompt, lookup, openAi, model, reasoningEffort);
-				case Claude claude -> VerifierProviders.claude(prompt, lookup, claude, model, reasoningEffort);
-				case Gemini gemini -> VerifierProviders.gemini(prompt, lookup, gemini, model, reasoningEffort);
-				case OpenRouterIdentifierClient openRouter ->
-					VerifierProviders.openRouter(prompt, lookup, openRouter.chat(), model, reasoningEffort);
-			});
-		}
+		return request(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow), server);
+	}
+
+	private String request(VerifierPrompt prompt, JadxMcpServer server) throws IOException {
+		var agent = new ReviewAgent(id, provider, model, reasoningEffort, additionalPrompt, apiKey);
+		return agent.request("verifier", new ReviewPrompt(prompt.systemPrompt(), prompt.userMessages()), server.endpoint());
 	}
 
 	@Override

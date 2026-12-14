@@ -51,7 +51,8 @@ JADX 1.5.7
                 ├── identifier-<설정 순번>.xml
                 ├── identifier-<설정 순번>.taint-paths.json
                 ├── identifier-<설정 순번>.java-slices.json
-                └── identifier-<설정 순번>.verifier-<경로 순번>.json
+                ├── identifier-<설정 순번>.verifier-<경로 순번>.json
+                └── identifier-<설정 순번>.final-<경로 순번>.md
 ```
 
 ### System Architecture
@@ -83,7 +84,7 @@ flowchart TB
 2. 정적 분석: Identifier가 생성한 Source/Sink XML마다 FlowDroid를 한 번 실행한다. 기본 라이브러리 요약을 사용해 각 source에서 sink 방향으로 정방향 추적하고, 연결된 Jimple 경로를 복원한다.
 3. Jimple–Java 매핑: JADX의 `mapping.json`에 있는 원래 클래스명과 DEX 메서드 시그니처로 Jimple 문장이 속한 Java 메서드를 찾는다. APK당 한 번 디컴파일하고 매핑을 `identifier-<설정 순번>.java-slices.json`에 저장한다.
 4. 유형별 검증: Verifier 세션 하나에 Jimple taint 경로 하나를 배정한다. 같은 APK를 보는 Verifier는 JADX MCP 서버 하나를 공유하고, 각 메서드의 Java 본문을 필요할 때 JADX MCP 서버에 요청하여 읽는다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. 검증 에이전트는 판정과 근거를 검증해 경로별 JSON 보고서로 저장한다. 보고서는 같은 디렉터리의 슬라이스 파일과 1부터 시작하는 경로 순번, Verifier ID를 기록한다. Verifier ID는 `verifier.agents` 목록 순서대로 `verifier-1`, `verifier-2`처럼 부여한다.
-5. 감사 및 재검증: Auditor Agent는 Verifier Agent가 만든 검증 보고서를 평가한다. 근거가 부족하면 요청 사항을 해당 검증 에이전트에 돌려보내고, 보완된 보고서를 다시 감사한다.
+5. 감사 및 재검증: `auditor.agents`에 설정된 Auditor가 경로와 Verifier 보고서를 Java 객체로 받아 공유 JADX MCP에서 정적 근거를 독립 검토한다. 보완 요청은 보고서를 만든 Verifier에게 전달하며 경로마다 최대 세 번 재검증한다. 승인하거나 한도에 도달하면 최종 Markdown 보고서를 저장하고, 남은 이견이 있으면 함께 기록한다.
 6. 최종 보고서 전달: 감사가 완료된 최종 보고서를 Discord 웹훅으로 전송한다.
 7. 다음 APK 진행: 한 APK에 대한 작업이 종료되면 다음 APK에 대해 같은 flow를 진행한다. 한 APK에 대한 모든 작업이 종료되어야 다음 APK를 진행한다.
 

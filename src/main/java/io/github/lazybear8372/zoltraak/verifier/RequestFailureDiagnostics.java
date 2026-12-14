@@ -15,20 +15,24 @@ import java.net.http.HttpTimeoutException;
 import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLException;
 
-final class RequestFailureDiagnostics {
+public final class RequestFailureDiagnostics {
 	private RequestFailureDiagnostics() {
 	}
 
-	static Failure describe(Throwable failure) {
+	public static Failure describe(Throwable failure) {
+		return describe("Verifier", failure);
+	}
+
+	public static Failure describe(String role, Throwable failure) {
 		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
 			Failure diagnostic = switch (cause) {
 				case RequestException request -> requestFailure(request.kind(), request.getMessage(), request.httpStatus());
 				case OpenAIServiceException openAi -> httpFailure(openAi.statusCode());
 				case AnthropicServiceException claude -> httpFailure(claude.statusCode());
 				case ApiException gemini -> httpFailure(gemini.code());
-				case HttpTimeoutException _, SocketTimeoutException _, TimeoutException _ -> timeout();
-				case InterruptedIOException io when "timeout".equalsIgnoreCase(io.getMessage()) -> timeout();
-				case InterruptedException _ -> requestFailure(Kind.INTERRUPTED, "Verifier request was interrupted.", null);
+				case HttpTimeoutException _, SocketTimeoutException _, TimeoutException _ -> timeout(role);
+				case InterruptedIOException io when "timeout".equalsIgnoreCase(io.getMessage()) -> timeout(role);
+				case InterruptedException _ -> requestFailure(Kind.INTERRUPTED, role + " request was interrupted.", null);
 				case UnknownHostException _ -> requestFailure(Kind.CONNECTION_FAILED, "Could not resolve the API host.", null);
 				case SSLException _ -> requestFailure(Kind.CONNECTION_FAILED, "The TLS connection failed.", null);
 				case SocketException _ -> requestFailure(Kind.CONNECTION_FAILED, "The network connection failed.", null);
@@ -39,9 +43,9 @@ final class RequestFailureDiagnostics {
 			}
 		}
 		if (failure instanceof IllegalArgumentException) {
-			return requestFailure(Kind.INVALID_CONFIGURATION, "The verifier configuration or request arguments are invalid.", null);
+			return requestFailure(Kind.INVALID_CONFIGURATION, role + " configuration or request arguments are invalid.", null);
 		}
-		return requestFailure(Kind.UNKNOWN, "Verifier request failed (" + failure.getClass().getSimpleName() + ").", null);
+		return requestFailure(Kind.UNKNOWN, role + " request failed (" + failure.getClass().getSimpleName() + ").", null);
 	}
 
 	private static Failure httpFailure(int status) {
@@ -51,8 +55,8 @@ final class RequestFailureDiagnostics {
 		return requestFailure(Kind.HTTP_STATUS, "Model API returned HTTP " + status + ".", status);
 	}
 
-	private static Failure timeout() {
-		return requestFailure(Kind.TIMEOUT, "Verifier request timed out.", null);
+	private static Failure timeout(String role) {
+		return requestFailure(Kind.TIMEOUT, role + " request timed out.", null);
 	}
 
 	private static Failure requestFailure(Kind kind, String message, Integer httpStatus) {

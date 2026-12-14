@@ -57,3 +57,10 @@ verifier:
 
 auditor:
   agents: []
+  # Auditor를 사용하려면 agents: []를 아래 예시로 교체하고 apiKey를 입력하세요.
+  # agents:
+  #   - provider: openrouter
+  #     model: qwen/qwen4-max
+  #     reasoningEffort: default
+  #     additionalPrompt: ""
+  #     apiKey: ""

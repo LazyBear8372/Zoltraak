@@ -1,4 +1,4 @@
-package io.github.lazybear8372.zoltraak.verifier;
+package io.github.lazybear8372.zoltraak.agentcommon;
 
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.StopReason;
@@ -26,20 +26,20 @@ import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
 import io.github.lazybear8372.zoltraak.openrouter.OpenRouterChatClient;
-import io.github.lazybear8372.zoltraak.verifier.VerifierHarness.MethodLookup;
+import io.github.lazybear8372.zoltraak.agentcommon.JadxReviewTools.MethodLookup;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-final class VerifierProviders {
+final class ReviewProviders {
 	private static final ObjectMapper JSON = new ObjectMapper();
 
-	private VerifierProviders() {
+	private ReviewProviders() {
 	}
 
-	static String openAi(VerifierPrompt prompt, MethodLookup lookup, OpenAi client, String model, String effort)
+	static String openAi(ReviewPrompt prompt, MethodLookup lookup, OpenAi client, String model, String effort)
 		throws IOException {
 		var tool = lookup.definition();
 		var parameters = FunctionTool.Parameters.builder();
@@ -57,7 +57,7 @@ final class VerifierProviders {
 		while (true) {
 			var response = client.sdk().responses().create(request.input(ResponseCreateParams.Input.ofResponse(input)).build());
 			if (!ResponseStatus.COMPLETED.equals(response.status().orElse(null))) {
-				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "OpenAI stopped before returning a complete verifier review.");
+				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "OpenAI stopped before returning a complete review.");
 			}
 			var output = response.outputOrThrow();
 			var calls = output.stream().filter(ResponseOutputItem::isFunctionCall).map(ResponseOutputItem::asFunctionCall).toList();
@@ -80,7 +80,7 @@ final class VerifierProviders {
 		}
 	}
 
-	static String claude(VerifierPrompt prompt, MethodLookup lookup, Claude client, String model, String effort)
+	static String claude(ReviewPrompt prompt, MethodLookup lookup, Claude client, String model, String effort)
 		throws IOException {
 		var tool = lookup.definition();
 		var schema = com.anthropic.core.JsonValue.from(tool.inputSchema()).convert(com.anthropic.models.messages.Tool.InputSchema.class);
@@ -96,7 +96,7 @@ final class VerifierProviders {
 					.map(text -> text.text()).collect(Collectors.joining("\n"));
 			}
 			if (!StopReason.TOOL_USE.equals(reason)) {
-				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "Claude stopped before returning a complete verifier review.");
+				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "Claude stopped before returning a complete review.");
 			}
 			var results = new ArrayList<ContentBlockParam>();
 			for (var block : response.content()) {
@@ -113,7 +113,7 @@ final class VerifierProviders {
 		}
 	}
 
-	static String gemini(VerifierPrompt prompt, MethodLookup lookup, Gemini client, String model, String effort)
+	static String gemini(ReviewPrompt prompt, MethodLookup lookup, Gemini client, String model, String effort)
 		throws IOException {
 		var tool = lookup.definition();
 		var config = client.requestBuilder(effort)
@@ -132,7 +132,7 @@ final class VerifierProviders {
 			var candidate = candidates.getFirst();
 			var reason = candidate.finishReason().orElse(null);
 			if (reason == null || reason.knownEnum() != FinishReason.Known.STOP) {
-				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "Gemini stopped before returning a complete verifier review.");
+				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "Gemini stopped before returning a complete review.");
 			}
 			var calls = response.functionCalls();
 			if (calls.isEmpty()) {
@@ -155,7 +155,7 @@ final class VerifierProviders {
 		}
 	}
 
-	static String openRouter(VerifierPrompt prompt, MethodLookup lookup, OpenRouterChatClient client, String model, String effort)
+	static String openRouter(ReviewPrompt prompt, MethodLookup lookup, OpenRouterChatClient client, String model, String effort)
 		throws IOException {
 		var tool = lookup.definition();
 		var request = client.request(model, effort);
@@ -180,7 +180,7 @@ final class VerifierProviders {
 					case "length" -> "OpenRouter reached the output token limit.";
 					case "content_filter" -> "OpenRouter filtered the model response.";
 					case "error" -> "OpenRouter reported an error while generating the model response.";
-					default -> "OpenRouter stopped before returning a complete verifier review.";
+					default -> "OpenRouter stopped before returning a complete review.";
 				};
 				throw new RequestException(Kind.INCOMPLETE_RESPONSE, detail);
 			}
