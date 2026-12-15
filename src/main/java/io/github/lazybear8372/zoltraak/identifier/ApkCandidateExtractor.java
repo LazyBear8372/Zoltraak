@@ -13,6 +13,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction;
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
 import com.android.tools.smali.dexlib2.util.DexUtil;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidates.Callback;
+import io.github.lazybear8372.zoltraak.identifier.ApkCandidates.ExternalCall;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidates.MethodSignature;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
@@ -25,6 +26,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.jar.JarFile;
 import java.util.zip.ZipFile;
@@ -58,11 +60,11 @@ public final class ApkCandidateExtractor {
 		}
 
 		TypeHierarchy hierarchy = new TypeHierarchy(apkClasses, apiClasses);
-		List<MethodSignature> externalCalls = calls.stream()
-			.map(hierarchy::declaringMethod)
-			.filter(call -> !apkClasses.containsKey(call.owner()))
+		List<ExternalCall> externalCalls = calls.stream()
+			.map(hierarchy::externalCall)
+			.flatMap(Optional::stream)
 			.distinct()
-			.sorted(SIGNATURE_ORDER)
+			.sorted(Comparator.comparing(ExternalCall::method, SIGNATURE_ORDER))
 			.toList();
 		return new ApkCandidates(externalCalls, findCallbacks(hierarchy, apkClasses));
 	}
@@ -80,7 +82,7 @@ public final class ApkCandidateExtractor {
 					if (method.name().startsWith("<") || !isVisibleInstanceMethod(flags) || (flags & ACC_FINAL) != 0) {
 						continue;
 					}
-					String owner = hierarchy.declaringOwner(type, method);
+					String owner = hierarchy.declaringOwner(type, method).orElseThrow();
 					ClassInfo implementation = apkClasses.get(owner);
 					Integer implementationFlags = implementation == null ? null : implementation.methods().get(method);
 					if (implementationFlags != null && isVisibleInstanceMethod(implementationFlags)
@@ -221,20 +223,29 @@ public final class ApkCandidateExtractor {
 			this.apiClasses = apiClasses;
 		}
 
-		private MethodSignature declaringMethod(MethodSignature call) {
+		private Optional<ExternalCall> externalCall(MethodSignature call) {
 			MethodId method = MethodId.of(call);
-			return method.declaredBy(declaringOwner(call.owner(), method));
+			var declaration = declaringOwner(call.owner(), method);
+			if (declaration.isEmpty()) {
+				return Optional.of(new ExternalCall(call, false));
+			}
+			String owner = declaration.get();
+			if (apkClasses.containsKey(owner)) {
+				return Optional.empty();
+			}
+			return Optional.of(new ExternalCall(method.declaredBy(owner), true));
 		}
 
-		private String declaringOwner(String type, MethodId method) {
-			if (!method.name().startsWith("<")) {
-				for (String owner : lineage(type)) {
-					if (classInfo(owner).methods().containsKey(method)) {
-						return owner;
-					}
+		private Optional<String> declaringOwner(String type, MethodId method) {
+			// Constructors are declared by the referenced class and cannot be inherited.
+			List<String> owners = method.name().startsWith("<") ? List.of(type) : lineage(type);
+			for (String owner : owners) {
+				ClassInfo info = classInfo(owner);
+				if (info != null && info.methods().containsKey(method)) {
+					return Optional.of(owner);
 				}
 			}
-			return type;
+			return Optional.empty();
 		}
 
 		private List<String> lineage(String owner) {
