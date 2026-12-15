@@ -6,6 +6,12 @@ APK의 DEX에서 APK 외부 메서드 호출과, `android.jar`에 선언된 프�
 
 source, sink 후보 추출은 APK별로 한 번만 수행된다.
 
+Identifier와 FlowDroid는 APK별로 선택한 `android.jar`를 함께 사용한다.
+
+- APK 매니페스트에 `android:compileSdkVersion`이 있으면 설치된 SDK에서 같은 API 레벨의 `android.jar`를 사용한다. 해당 버전이 없으면 필요한 SDK 플랫폼을 안내하고 오류로 종료한다.
+- `compileSdkVersion`이 없으면 설정된 SDK의 `platforms/`에서 설치된 최고 API 레벨의 `android.jar`를 사용하고 선택한 버전을 로그에 남긴다.
+- `--android-jar <경로>`로 JAR 파일을 직접 지정할 수 있다. APK에 `compileSdkVersion`이 있으면 JAR 옆 `source.properties`의 `AndroidVersion.ApiLevel`과 일치해야 한다. 버전이 다르거나 확인할 수 없으면 오류로 종료한다.
+
 ## Identifier LLM 요청
 
 Identifier LLM은 `agents.yaml`의 `sourceSinkIdentifier.llms`에 적힌 대로 구성된다.
