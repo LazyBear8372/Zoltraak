@@ -16,14 +16,15 @@ import io.github.lazybear8372.zoltraak.verifier.VerifierReport;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 public final class Main {
-	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--dynamic] [--taint-paths <taint-paths.json>] [--serve-jadx-mcp]";
+	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--android-jar <path>] [--dynamic]"
+		+ " [--taint-paths <taint-paths.json>] [--serve-jadx-mcp]";
 
 	private Main() {
 	}
@@ -49,18 +50,30 @@ public final class Main {
 			if (options.dynamic() && verifiers.isEmpty()) {
 				throw new IllegalArgumentException("Configure at least one Verifier to use --dynamic.");
 			}
+			Map<Path, AndroidPlatform> platforms = new LinkedHashMap<>();
+			for (Path apk : apks) {
+				platforms.put(apk, AndroidPlatform.select(apk, options.androidJar()));
+			}
 			var devices = options.dynamic() ? AndroidDevices.discover() : AndroidDevices.disabled();
 			boolean reviewFailed = false;
 			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
-				Path androidJar = findAndroidJar();
-				ApkCandidateExtractor extractor = new ApkCandidateExtractor(androidJar);
-				FlowDroidAnalysis flowDroid = new FlowDroidAnalysis(androidJar);
+				Map<Path, ApkCandidateExtractor> extractors = new HashMap<>();
 				Path outputRoot = Path.of("target", "source-sinks");
 				Files.createDirectories(outputRoot);
 				Path runDirectory = Files.createTempDirectory(outputRoot, "run-");
 				System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n",
 					configured.identifiers().size(), apks.size());
-				for (Path apk : apks) {
+				for (var entry : platforms.entrySet()) {
+					Path apk = entry.getKey();
+					AndroidPlatform platform = entry.getValue();
+					Path jar = platform.jar();
+					System.out.printf("[%s] Android SDK JAR: %s (%s)%n", apk, jar, platform.reason());
+					var extractor = extractors.get(jar);
+					if (extractor == null) {
+						extractor = new ApkCandidateExtractor(jar);
+						extractors.put(jar, extractor);
+					}
+					var flowDroid = new FlowDroidAnalysis(jar);
 					if (options.dynamic()) {
 						devices.install(apk);
 					}
@@ -199,6 +212,7 @@ public final class Main {
 
 	private static Options parseOptions(String[] args) {
 		Path apkPath = null;
+		Path androidJar = null;
 		Path taintPaths = null;
 		boolean serveJadxMcp = false;
 		boolean dynamic = false;
@@ -210,6 +224,12 @@ public final class Main {
 					}
 					index++;
 					apkPath = Path.of(args[index]);
+				}
+				case "--android-jar" -> {
+					if (androidJar != null || index + 1 == args.length || args[index + 1].startsWith("--")) {
+						throw new IllegalArgumentException(USAGE);
+					}
+					androidJar = Path.of(args[++index]);
 				}
 				case "--taint-paths" -> {
 					if (taintPaths != null || index + 1 == args.length) {
@@ -225,32 +245,14 @@ public final class Main {
 				default -> throw new IllegalArgumentException(USAGE);
 			}
 		}
-		if (dynamic && (taintPaths != null || serveJadxMcp)) {
+		boolean replay = taintPaths != null || serveJadxMcp;
+		if (dynamic && replay) {
 			throw new IllegalArgumentException("--dynamic requires the Verifier workflow.");
 		}
-		return new Options(apkPath, taintPaths, serveJadxMcp, dynamic);
-	}
-
-	private static Path findAndroidJar() throws IOException {
-		String sdkLocation = System.getenv("ANDROID_HOME");
-		if (sdkLocation == null || sdkLocation.isBlank()) {
-			sdkLocation = System.getenv("ANDROID_SDK_ROOT");
+		if (androidJar != null && replay) {
+			throw new IllegalArgumentException("--android-jar requires the APK analysis workflow.");
 		}
-		Path sdk = sdkLocation == null || sdkLocation.isBlank()
-			? Path.of(System.getProperty("user.home"), "Android", "Sdk")
-			: Path.of(sdkLocation);
-		Path platforms = sdk.resolve("platforms");
-		String message = "No Android SDK platform found. Install an SDK platform and set ANDROID_HOME to the SDK path.";
-		if (!Files.isDirectory(platforms)) {
-			throw new IllegalArgumentException(message);
-		}
-		try (var directories = Files.list(platforms)) {
-			return directories.filter(path -> path.getFileName().toString().matches("android-[0-9]{1,8}"))
-				.filter(path -> Files.isRegularFile(path.resolve("android.jar")))
-				.max(Comparator.comparingInt(path -> Integer.parseInt(path.getFileName().toString().substring(8))))
-				.map(path -> path.resolve("android.jar"))
-				.orElseThrow(() -> new IllegalArgumentException(message));
-		}
+		return new Options(apkPath, androidJar, taintPaths, serveJadxMcp, dynamic);
 	}
 
 	private static List<Path> selectApks(Path apk) throws IOException {
@@ -282,6 +284,6 @@ public final class Main {
 		return name != null && name.toString().toLowerCase(Locale.ROOT).endsWith(".apk");
 	}
 
-	private record Options(Path apkPath, Path taintPaths, boolean serveJadxMcp, boolean dynamic) {
+	private record Options(Path apkPath, Path androidJar, Path taintPaths, boolean serveJadxMcp, boolean dynamic) {
 	}
 }
