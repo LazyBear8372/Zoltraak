@@ -17,6 +17,8 @@ public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt
 
 		Each candidate is a method call or an app callback.
 		The method descriptor contains the parameter types followed by the return type.
+		For method calls with declarationResolved set to false, the method is the DEX call reference.
+		The referenced class may inherit the method from an unavailable declaration class.
 		A source is a position where the data of interest enters the flow.
 		A sink is a position where that data is used in the way described above.
 		Prioritize recall over precision. Include plausible source and sink positions even if you are uncertain,
@@ -38,12 +40,12 @@ public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt
 
 	static List<IdentifierPrompt> batches(String vulnerabilityType, String additionalPrompt, ApkCandidates extracted) {
 		List<Candidate> candidates = new ArrayList<>();
-		for (MethodSignature method : extracted.externalCalls()) {
-			candidates.add(new Candidate(candidates.size() + 1, "methodCall", method, List.of()));
+		for (ApkCandidates.ExternalCall call : extracted.externalCalls()) {
+			candidates.add(new Candidate(candidates.size() + 1, "methodCall", call.method(), List.of(), call.declarationResolved()));
 		}
 		for (ApkCandidates.Callback callback : extracted.callbacks()) {
 			candidates.add(new Candidate(candidates.size() + 1, "callback",
-				callback.implementation(), callback.externalDeclarations()));
+				callback.implementation(), callback.externalDeclarations(), true));
 		}
 
 		List<IdentifierPrompt> prompts = new ArrayList<>();
@@ -66,6 +68,6 @@ public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt
 	}
 
 	public record Candidate(int candidateId, String callType, MethodSignature method,
-		List<MethodSignature> externalDeclarations) {
+		List<MethodSignature> externalDeclarations, boolean declarationResolved) {
 	}
 }
