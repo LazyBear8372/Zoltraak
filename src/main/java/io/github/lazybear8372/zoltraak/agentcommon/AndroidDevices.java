@@ -2,6 +2,7 @@ package io.github.lazybear8372.zoltraak.agentcommon;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -15,6 +16,7 @@ import java.util.regex.Pattern;
 public final class AndroidDevices {
 	private static final AndroidDevices DISABLED = new AndroidDevices(List.of());
 	private static final Pattern SERIAL = Pattern.compile("[A-Za-z0-9_.:%\\[\\]-]{1,255}");
+	private static final Pattern INSTALL_ERROR = Pattern.compile("\\bINSTALL_[A-Z0-9_]+\\b");
 	private static final int MAX_ADB_OUTPUT_BYTES = 32 * 1024;
 	private static final String READ_ENVIRONMENT = """
 		getprop ro.boot.qemu
@@ -57,6 +59,25 @@ public final class AndroidDevices {
 		return new AndroidDevices(devices);
 	}
 
+	public void install(Path apk) throws IOException {
+		var failures = new ArrayList<String>();
+		for (Device device : devices) {
+			try {
+				boolean installed = device.install(apk);
+				System.out.printf("%s on %s: %s%n", apk.getFileName(), device.id(),
+					installed ? "Installed" : "Already installed (version unverified)");
+			} catch (IOException failure) {
+				if (Thread.currentThread().isInterrupted()) {
+					throw failure;
+				}
+				failures.add(failure.getMessage());
+			}
+		}
+		if (!failures.isEmpty()) {
+			throw new IOException(String.join(System.lineSeparator(), failures));
+		}
+	}
+
 	public boolean enabled() {
 		return !devices.isEmpty();
 	}
@@ -87,12 +108,22 @@ public final class AndroidDevices {
 	}
 
 	private static String runAdb(String... arguments) throws IOException {
+		var result = executeAdb(10, false, arguments);
+		if (result.exitCode() != 0) {
+			throw new IOException("ADB could not complete the read. Check device connection and authorization.");
+		}
+		return result.output();
+	}
+
+	private static AdbResult executeAdb(int timeoutSeconds, boolean captureErrors, String... arguments) throws IOException {
 		var command = new ArrayList<String>();
 		command.add("adb");
 		command.addAll(List.of(arguments));
+		var builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
+		builder.redirectErrorStream(captureErrors);
 		Process process;
 		try {
-			process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+			process = builder.start();
 		} catch (IOException failure) {
 			throw new IOException("Could not start adb. Add Android SDK Platform-Tools to PATH.", failure);
 		}
@@ -103,20 +134,17 @@ public final class AndroidDevices {
 		});
 		Thread.startVirtualThread(capture);
 		try {
-			if (!process.waitFor(10, TimeUnit.SECONDS)) {
+			if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
 				throw new IOException("ADB timed out.");
-			}
-			if (process.exitValue() != 0) {
-				throw new IOException("ADB could not complete the read. Check device connection and authorization.");
 			}
 			byte[] data = capture.get(1, TimeUnit.SECONDS);
 			if (data.length > MAX_ADB_OUTPUT_BYTES) {
 				throw new IOException("ADB returned too much output.");
 			}
-			return new String(data, StandardCharsets.UTF_8);
+			return new AdbResult(process.exitValue(), new String(data, StandardCharsets.UTF_8));
 		} catch (InterruptedException failure) {
 			Thread.currentThread().interrupt();
-			throw new IOException("ADB read interrupted.", failure);
+			throw new IOException("ADB command interrupted.", failure);
 		} catch (ExecutionException | TimeoutException failure) {
 			throw new IOException("Could not read ADB output.", failure);
 		} finally {
@@ -125,7 +153,29 @@ public final class AndroidDevices {
 		}
 	}
 
+	private record AdbResult(int exitCode, String output) {
+	}
+
 	private record Device(String id, String serial) {
+		private synchronized boolean install(Path apk) throws IOException {
+			String failureMessage = "APK installation failed for " + apk.getFileName() + " on " + id;
+			AdbResult result;
+			try {
+				result = executeAdb(120, true, "-s", serial, "install", "-R", "--user", "current", apk.toAbsolutePath().toString());
+			} catch (IOException failure) {
+				throw new IOException(failureMessage + ". " + failure.getMessage(), failure);
+			}
+			if (result.exitCode() == 0 && result.output().lines().map(String::strip).anyMatch("Success"::equals)) {
+				return true;
+			}
+			var error = INSTALL_ERROR.matcher(result.output());
+			String reason = error.find() ? error.group() : "check ADB connection and device installation permissions";
+			if (reason.equals("INSTALL_FAILED_ALREADY_EXISTS")) {
+				return false;
+			}
+			throw new IOException(failureMessage + " (" + reason + ").");
+		}
+
 		private synchronized Environment readEnvironment() throws IOException {
 			String[] fields = runAdb("-s", serial, "shell", "-n", "-T", READ_ENVIRONMENT).split("\\R", -1);
 			if (fields.length < 6) {

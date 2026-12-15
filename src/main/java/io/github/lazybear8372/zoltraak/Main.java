@@ -61,6 +61,9 @@ public final class Main {
 				System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n",
 					configured.identifiers().size(), apks.size());
 				for (Path apk : apks) {
+					if (options.dynamic()) {
+						devices.install(apk);
+					}
 					var candidates = extractor.extract(apk);
 					Path apkOutput = runDirectory.resolve(apk.getFileName());
 					var reports = new LinkedHashMap<Path, TaintPaths>();
