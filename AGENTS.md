@@ -73,7 +73,7 @@ flowchart TB
 
 - `--apk <APK 경로>`로 APK 하나를 지정한다. `apks/` 밖의 APK를 처리할 때 사용한다.
 - `--taint-paths <taint path json>`로 기존 FlowDroid의 `*.taint-paths.json`을 다시 매핑해 같은 디렉터리에 `*.java-slices.json`을 생성한다.
-- `--dynamic`으로 Verifier와 Auditor의 읽기 전용 실물 기기 환경 조회를 켠다. 기본값은 정적 검증이다. 실행 시 ADB에 연결되고 인증된 실물 기기를 자동으로 찾는다. 에이전트는 `device-1`, `device-2` 같은 실행별 별칭으로 Android 버전, API 레벨, ABI를 조회하며, 판정에 관련된 관찰값을 정적 근거와 함께 인용할 수 있다.
+- `--dynamic`으로 실물 기기 동적 검증을 켠다. 기본값은 정적 검증이다. 실행 시 ADB에 연결되고 인증된 실물 기기를 자동으로 찾고, Zoltraak이 분석 대상 APK를 각 기기의 현재 사용자에게 설치한다. 동일 패키지가 이미 설치돼 있으면 설치를 건너뛰며 설치된 버전은 확인하지 않는다. 설치 실패가 있으면 모든 대상 기기에 설치를 시도한 뒤 실패 내역을 출력하고 종료한다.
 
 ## Orchestrator Program
 
