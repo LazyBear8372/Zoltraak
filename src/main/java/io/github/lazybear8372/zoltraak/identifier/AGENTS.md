@@ -1,17 +1,17 @@
 # Identifier
 
-`identifier/`에는 DEX로부터 source, sink 후보 추출, Identifier LLM 요청, 응답 검증, FlowDroid XML 생성 코드가 있다.
+## source, sink 후보 추출
 
-`--apk`를 생략하면 `Main.java`가 `apks/`에 있는 APK를 분석한다.
+APK의 DEX에서 APK 외부 메서드 호출과, android.jar에 선언된 프레임워크 콜백을 앱이 구현한 메서드를 source·sink 후보로 추출한다.
 
-Identifier는 `agents.yaml`의 `sourceSinkIdentifier.llms`에 적힌 순서대로 구성된다.
+source, sink 후보 추출은 APK별로 한 번만 수행된다.
 
-`sourceSinkIdentifier.llms`의 `provider`에는 `openai`, `anthropic`(Claude), `google`(Gemini), `openrouter`를 지정한다. 각 항목의 `apiKey`에는 해당 제공자의 키를 직접 입력한다.
+## Identifier LLM 요청
 
-OpenRouter의 `model`에는 `openai/gpt-oss-120b`와 같은 모델 ID를 입력한다. `reasoningEffort: default`는 모델의 기본 설정을 사용한다. 다른 추론 강도를 지정할 경우 해당 모델이 지원하는 값을 사용한다.
+Identifier LLM은 `agents.yaml`의 `sourceSinkIdentifier.llms`에 적힌 대로 구성된다.
 
-`vulnerabilityType`은 분류 프롬프트에 그대로 전달하는 분석 설명이다. Identifier는 APK별로 후보를 최대 20개씩 받아 분류한다.
+`sourceSinkIdentifier.llms`의 `provider`에는 `openai`, `anthropic`(Claude), `google`(Gemini), `openrouter`를 지정한다. 각 항목의 `apiKey`에는 해당 제공자의 API 키를 직접 입력한다. `model`에는 `openai/gpt-oss-120b`와 같은 모델 ID를, `reasoningEffort`는 모델의 추론 강도를 설정한다. `vulnerabilityType`은 Identifier의 프롬프트에 그대로 전달되는 분석 설명이다. Identifier는 APK별 후보 목록을 요청당 최대 20개씩 나누어 분류한다. `additionalPrompt`는 선택 항목이며, 값이 있으면 프롬프트에서 `vulnerabilityType` 뒤에 분류 지침으로 추가된다.
 
-XML은 APK별로 디렉토리를 가지고 XML 파일은 LLM 단위로 저장한다.
+## FlowDroid XML 생성 및 전달
 
-Android SDK 경로는 `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/Android/Sdk` 순서로 확인한다. 콜백 선언과 메서드 계층은 설치된 플랫폼 중 가장 높은 API 레벨의 `android.jar`에서 읽는다.
+분류된 source, sink 후보가 하나라도 있으면, 검증된 정의를 Java 객체로 FlowDroid에 전달하고 해당 설정 항목의 XML 파일로 저장한다.
