@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
@@ -148,7 +149,7 @@ public final class AndroidDevices {
 		} catch (ExecutionException | TimeoutException failure) {
 			throw new IOException("Could not read ADB output.", failure);
 		} finally {
-			process.destroyForcibly();
+			process.destroyForcibly().onExit().join();
 			capture.cancel(true);
 		}
 	}
@@ -156,8 +157,16 @@ public final class AndroidDevices {
 	private record AdbResult(int exitCode, String output) {
 	}
 
-	private record Device(String id, String serial) {
-		private synchronized boolean install(Path apk) throws IOException {
+	private record Device(String id, String serial, Semaphore ticket) {
+		private Device(String id, String serial) {
+			this(id, serial, new Semaphore(1, true));
+		}
+
+		private boolean install(Path apk) throws IOException {
+			return withTicket(() -> installForCurrentUser(apk));
+		}
+
+		private boolean installForCurrentUser(Path apk) throws IOException {
 			String failureMessage = "APK installation failed for " + apk.getFileName() + " on " + id;
 			AdbResult result;
 			try {
@@ -176,7 +185,11 @@ public final class AndroidDevices {
 			throw new IOException(failureMessage + " (" + reason + ").");
 		}
 
-		private synchronized Environment readEnvironment() throws IOException {
+		private Environment readEnvironment() throws IOException {
+			return withTicket(this::queryEnvironment);
+		}
+
+		private Environment queryEnvironment() throws IOException {
 			String[] fields = runAdb("-s", serial, "shell", "-n", "-T", READ_ENVIRONMENT).split("\\R", -1);
 			if (fields.length < 6) {
 				throw new IOException("Android environment information is unavailable for " + id + ".");
@@ -193,6 +206,25 @@ public final class AndroidDevices {
 			}
 			return new Environment(id, version, Integer.parseInt(sdk), List.of(abis.split(",")));
 		}
+
+		private <T> T withTicket(DeviceOperation<T> operation) throws IOException {
+			try {
+				ticket.acquire();
+			} catch (InterruptedException failure) {
+				Thread.currentThread().interrupt();
+				throw new IOException("Interrupted while waiting for " + id + ".", failure);
+			}
+			try {
+				return operation.run();
+			} finally {
+				ticket.release();
+			}
+		}
+	}
+
+	@FunctionalInterface
+	private interface DeviceOperation<T> {
+		T run() throws IOException;
 	}
 
 	record Environment(String deviceId, String androidVersion, int apiLevel, List<String> supportedAbis) {

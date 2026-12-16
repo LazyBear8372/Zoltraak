@@ -44,6 +44,15 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 	}
 
 	public String request(String role, ReviewPrompt prompt, URI endpoint, AndroidDevices devices) throws IOException {
+		return openSession(role, endpoint, devices).request(prompt);
+	}
+
+	public Session openSession(String role, URI endpoint, AndroidDevices devices) {
+		return new Session(role, endpoint, devices);
+	}
+
+	private String request(String role, ReviewPrompt prompt, URI endpoint, AndroidDevices devices,
+			ReviewProviders.History history) throws IOException {
 		String section = role + ".agents";
 		if (apiKey.isBlank()) {
 			throw new RequestException(Kind.INVALID_CONFIGURATION, "The API key is missing from " + section + ".");
@@ -56,13 +65,37 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 			return JadxReviewTools.run(endpoint, lookup -> {
 				var tools = new ReviewTools(lookup, devices);
 				return switch (client) {
-					case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort);
-					case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort);
-					case Gemini gemini -> ReviewProviders.gemini(requestPrompt, tools, gemini, model, reasoningEffort);
+					case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort, history);
+					case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort, history);
+					case Gemini gemini -> ReviewProviders.gemini(requestPrompt, tools, gemini, model, reasoningEffort, history);
 					case OpenRouterIdentifierClient openRouter ->
-						ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), model, reasoningEffort);
+						ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), model, reasoningEffort, history);
 				};
 			});
+		}
+	}
+
+	public final class Session {
+		private final String role;
+		private final URI endpoint;
+		private final AndroidDevices devices;
+		private final ReviewProviders.History history = new ReviewProviders.History();
+		private boolean hasReply;
+
+		private Session(String role, URI endpoint, AndroidDevices devices) {
+			this.role = role;
+			this.endpoint = endpoint;
+			this.devices = devices;
+		}
+
+		public String request(ReviewPrompt prompt) throws IOException {
+			String response = ReviewAgent.this.request(role, prompt, endpoint, devices, history);
+			hasReply = true;
+			return response;
+		}
+
+		public String followUp(ReviewPrompt initial, ReviewPrompt continuation) throws IOException {
+			return request(hasReply ? continuation : initial);
 		}
 	}
 

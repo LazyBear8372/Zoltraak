@@ -29,9 +29,19 @@ public record VerifierAgent(String id, String provider, String model, String rea
 
 	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, JadxMcpServer server,
 		AndroidDevices devices) {
+		return review(slicesFile, flowNumber, vulnerabilityType, flow, openSession(server, devices));
+	}
+
+	public ReviewAgent.Session openSession(JadxMcpServer server, AndroidDevices devices) {
+		return new ReviewAgent(id, provider, model, reasoningEffort, additionalPrompt, apiKey)
+			.openSession("verifier", server.endpoint(), devices);
+	}
+
+	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, ReviewAgent.Session session) {
 		var reference = new VerifierReport.FlowRef(slicesFile.getFileName().toString(), flowNumber);
 		var agent = new VerifierReport.AgentRef(id, provider, model);
-		return VerifierReport.collect(reference, agent, flow.slices().size(), () -> verify(vulnerabilityType, flow, server, devices));
+		return VerifierReport.collect(reference, agent, flow.slices().size(), () ->
+			session.request(prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow))));
 	}
 
 	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxMcpServer server) {
@@ -40,24 +50,27 @@ public record VerifierAgent(String id, String provider, String model, String rea
 
 	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxMcpServer server,
 		AndroidDevices devices) {
+		return revise(previous, feedback, vulnerabilityType, flow, openSession(server, devices));
+	}
+
+	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow,
+			ReviewAgent.Session session) {
 		if (!id.equals(previous.verifier().id())) {
 			throw new IllegalArgumentException("Audit feedback must be routed to the Verifier that wrote the report.");
 		}
-		return VerifierReport.collect(previous.flow(), previous.verifier(), flow.slices().size(), () ->
-			request(VerifierPrompt.revision(vulnerabilityType, additionalPrompt, flow, previous.context(), feedback), server, devices));
+		return VerifierReport.collect(previous.flow(), previous.verifier(), flow.slices().size(), () -> {
+			var revision = VerifierPrompt.revision(vulnerabilityType, additionalPrompt, flow, previous.context(), feedback);
+			var continuation = new ReviewPrompt(revision.systemPrompt(), List.of(revision.userMessages().getLast()));
+			return session.followUp(prompt(revision), continuation);
+		});
 	}
 
 	public String verify(String vulnerabilityType, Flow flow, JadxMcpServer server) throws IOException {
-		return verify(vulnerabilityType, flow, server, AndroidDevices.disabled());
+		return openSession(server, AndroidDevices.disabled()).request(prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow)));
 	}
 
-	private String verify(String vulnerabilityType, Flow flow, JadxMcpServer server, AndroidDevices devices) throws IOException {
-		return request(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow), server, devices);
-	}
-
-	private String request(VerifierPrompt prompt, JadxMcpServer server, AndroidDevices devices) throws IOException {
-		var agent = new ReviewAgent(id, provider, model, reasoningEffort, additionalPrompt, apiKey);
-		return agent.request("verifier", new ReviewPrompt(prompt.systemPrompt(), prompt.userMessages()), server.endpoint(), devices);
+	private static ReviewPrompt prompt(VerifierPrompt prompt) {
+		return new ReviewPrompt(prompt.systemPrompt(), prompt.userMessages());
 	}
 
 	@Override
