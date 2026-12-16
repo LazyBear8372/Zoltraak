@@ -63,7 +63,7 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 			}
 			var requestPrompt = prompt.withDeviceGuidance(devices);
 			return JadxReviewTools.run(endpoint, lookup -> {
-				var tools = new ReviewTools(lookup, devices);
+				var tools = new ReviewTools(lookup, devices, id);
 				return switch (client) {
 					case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort, history);
 					case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort, history);

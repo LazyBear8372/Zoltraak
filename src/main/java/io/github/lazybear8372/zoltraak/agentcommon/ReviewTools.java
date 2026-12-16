@@ -16,11 +16,17 @@ final class ReviewTools {
 
 	private final Lookup jadx;
 	private final AndroidDevices devices;
+	private final String agentId;
 	private final List<Tool> definitions;
 
 	ReviewTools(Lookup jadx, AndroidDevices devices) {
+		this(jadx, devices, null);
+	}
+
+	ReviewTools(Lookup jadx, AndroidDevices devices, String agentId) {
 		this.jadx = jadx;
 		this.devices = devices;
+		this.agentId = agentId;
 		definitions = devices.enabled() ? List.of(jadx.definition(), deviceTool(devices.ids()), adbTool(devices.ids()))
 			: List.of(jadx.definition());
 	}
@@ -67,7 +73,7 @@ final class ReviewTools {
 			return new Result("Supply an available Android deviceId.", true);
 		}
 		try {
-			var environment = devices.readEnvironment(arguments.path("deviceId").textValue());
+			var environment = devices.readEnvironment(arguments.path("deviceId").textValue(), agentId);
 			return new Result(JSON.writeValueAsString(environment), false);
 		} catch (IOException | IllegalArgumentException failure) {
 			return new Result(failure.getMessage(), true);
@@ -88,7 +94,7 @@ final class ReviewTools {
 			command.add(argument.textValue());
 		}
 		try {
-			var result = devices.run(arguments.path("deviceId").textValue(), command);
+			var result = devices.run(arguments.path("deviceId").textValue(), command, agentId);
 			return new Result(JSON.writeValueAsString(result), result.exitCode() != 0);
 		} catch (IOException | IllegalArgumentException failure) {
 			return new Result(failure.getMessage(), true);

@@ -3,9 +3,13 @@ package io.github.lazybear8372.zoltraak;
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
 import io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.auditor.AuditorAgent;
+import io.github.lazybear8372.zoltraak.dashboard.PipelineDashboard;
+import io.github.lazybear8372.zoltraak.dashboard.PipelineProgress;
+import io.github.lazybear8372.zoltraak.dashboard.PipelineProgress.Phase;
 import io.github.lazybear8372.zoltraak.flowdroid.FlowDroidAnalysis;
 import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
+import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifier;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
 import io.github.lazybear8372.zoltraak.mapping.JadxOutput;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
@@ -34,52 +38,18 @@ public final class Main {
 				return;
 			}
 			List<Path> apks = selectApks(options.apkPath());
-			Path configuration = Path.of("agents.yaml");
-			if (Files.notExists(configuration)) {
-				throw new IllegalArgumentException("Copy agents.example.yaml to agents.yaml and set apiKey.");
-			}
-			var agentYaml = AgentYaml.read(configuration);
-			var verifiers = VerifierAgent.fromYaml(agentYaml);
-			var auditors = AuditorAgent.fromYaml(agentYaml);
-			if (verifiers.isEmpty() && !auditors.isEmpty()) {
-				throw new IllegalArgumentException("Configure at least one Verifier to use Auditor agents.");
-			}
-			if (options.dynamic() && verifiers.isEmpty()) {
-				throw new IllegalArgumentException("Configure at least one Verifier to use --dynamic.");
-			}
-			Map<Path, AndroidPlatform> platforms = new LinkedHashMap<>();
-			for (Path apk : apks) {
-				platforms.put(apk, AndroidPlatform.select(apk, options.androidJar()));
-			}
-			var devices = options.dynamic() ? AndroidDevices.discover() : AndroidDevices.disabled();
-			var pipeline = new ApkPipeline(verifiers, auditors, devices);
-			boolean reviewFailed = false;
-			try (SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
-				Map<Path, ApkCandidateExtractor> extractors = new HashMap<>();
-				Path outputRoot = Path.of("target", "source-sinks");
-				Files.createDirectories(outputRoot);
-				Path runDirectory = Files.createTempDirectory(outputRoot, "run-");
-				System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n",
-					configured.identifiers().size(), apks.size());
-				for (var entry : platforms.entrySet()) {
-					Path apk = entry.getKey();
-					AndroidPlatform platform = entry.getValue();
-					Path jar = platform.jar();
-					System.out.printf("[%s] Android SDK JAR: %s (%s)%n", apk, jar, platform.reason());
-					var extractor = extractors.get(jar);
-					if (extractor == null) {
-						extractor = new ApkCandidateExtractor(jar);
-						extractors.put(jar, extractor);
+			var progress = new PipelineProgress(apks);
+			boolean reviewFailed = true;
+			try (var dashboard = PipelineDashboard.start(progress)) {
+				try {
+					reviewFailed = analyze(options, apks, progress, dashboard != null);
+				} catch (IOException | IllegalArgumentException failure) {
+					System.err.println(failure.getMessage());
+				} finally {
+					progress.finishRun(reviewFailed);
+					if (dashboard != null) {
+						dashboard.waitForArtifactReview();
 					}
-					var flowDroid = new FlowDroidAnalysis(jar);
-					if (options.dynamic()) {
-						devices.install(apk);
-					}
-					var candidates = extractor.extract(apk);
-					Path apkOutput = runDirectory.resolve(apk.getFileName());
-					System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
-						apk, candidates.externalCalls().size(), candidates.callbacks().size());
-					reviewFailed |= pipeline.run(apk, apkOutput, flowDroid, candidates, configured.identifiers());
 				}
 			}
 			if (reviewFailed) {
@@ -89,6 +59,71 @@ public final class Main {
 			System.err.println(failure.getMessage());
 			System.exit(1);
 		}
+	}
+
+	private static boolean analyze(Options options, List<Path> apks, PipelineProgress progress, boolean dashboardAvailable)
+			throws IOException {
+		Path configuration = Path.of("agents.yaml");
+		if (Files.notExists(configuration)) {
+			throw new IllegalArgumentException("Copy agents.example.yaml to agents.yaml and set apiKey.");
+		}
+		var agentYaml = AgentYaml.read(configuration);
+		var verifiers = VerifierAgent.fromYaml(agentYaml);
+		var auditors = AuditorAgent.fromYaml(agentYaml);
+		if (verifiers.isEmpty() && !auditors.isEmpty()) {
+			throw new IllegalArgumentException("Configure at least one Verifier to use Auditor agents.");
+		}
+		if (options.dynamic() && verifiers.isEmpty()) {
+			throw new IllegalArgumentException("Configure at least one Verifier to use --dynamic.");
+		}
+		Map<Path, AndroidPlatform> platforms = new LinkedHashMap<>();
+		for (Path apk : apks) {
+			platforms.put(apk, AndroidPlatform.select(apk, options.androidJar()));
+		}
+		var devices = options.dynamic() ? AndroidDevices.discover() : AndroidDevices.disabled();
+		var pipeline = new ApkPipeline(verifiers, auditors, devices, progress);
+		var verifierModels = verifiers.stream().map(VerifierAgent::model).toList();
+		var auditorModels = auditors.stream().map(auditor -> auditor.agent().model()).toList();
+		boolean reviewFailed = false;
+		try (var monitor = dashboardAvailable ? devices.monitor(progress::updateDevices) : null;
+				SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
+			var identifiers = configured.identifiers();
+			var identifierModels = identifiers.stream().map(SourceSinkIdentifier::model).toList();
+			Map<Path, ApkCandidateExtractor> extractors = new HashMap<>();
+			Path outputRoot = Path.of("target", "source-sinks");
+			Files.createDirectories(outputRoot);
+			Path runDirectory = Files.createTempDirectory(outputRoot, "run-");
+			progress.setArtifactRoot(runDirectory);
+			System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n", identifiers.size(), apks.size());
+			int apkIndex = 0;
+			for (var entry : platforms.entrySet()) {
+				Path apk = entry.getKey();
+				AndroidPlatform platform = entry.getValue();
+				Path jar = platform.jar();
+				progress.startApk(apkIndex++, identifierModels, verifierModels, auditorModels);
+				System.out.printf("[%s] Android SDK JAR: %s (%s)%n", apk, jar, platform.reason());
+				var preparation = progress.stage(Phase.PREPARATION);
+				var candidates = preparation.track(() -> {
+					var extractor = extractors.get(jar);
+					if (extractor == null) {
+						extractor = new ApkCandidateExtractor(jar);
+						extractors.put(jar, extractor);
+					}
+					if (options.dynamic()) {
+						devices.install(apk);
+					}
+					return extractor.extract(apk);
+				});
+				preparation.seal();
+				Path apkOutput = runDirectory.resolve(apk.getFileName());
+				System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
+					apk, candidates.externalCalls().size(), candidates.callbacks().size());
+				boolean apkFailed = pipeline.run(apk, apkOutput, new FlowDroidAnalysis(jar), candidates, identifiers);
+				progress.finishApk(apkFailed);
+				reviewFailed |= apkFailed;
+			}
+		}
+		return reviewFailed;
 	}
 
 	private static void replay(Options options) throws IOException {

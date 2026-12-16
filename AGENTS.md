@@ -26,6 +26,7 @@ Android SDK Platform-Tools(adb, 동적분석용)
 │   ├── Main.java                                    # CLI 진입점과 분석 흐름 조율
 │   ├── agentcommon/                                 # verifier, auditor 공통 도구(에이전트 생성, 동적검증)
 │   ├── auditor/                                     # 검증 보고서 감사와 최종 보고서 작성
+│   ├── dashboard/                                   # 로컬 웹 대시보드 서버와 실행 상태
 │   ├── flowdroid/                                   # FlowDroid 정적 분석과 taint 경로 추출
 │   ├── identifier/                                  # API 후보 추출과 source·sink 분류
 │   ├── mapping/                                     # Jimple–Java 매핑과 JADX MCP 제공
@@ -70,6 +71,9 @@ flowchart TB
 ## Options
 
 옵션 없이 실행하면 `apks/`의 APK를 파일명 순서대로 하나씩 처리한다.
+APK 분석을 시작하면 CLI에 `http://localhost:<포트>/`가 출력된다. 분석 중 이 주소를 열면 에이전트별 상태와 실제 작업 전달을 노드 그래프로 확인할 수 있다.
+동적 분석에서 처음 감지한 실물 기기의 연결 상태와 현재 사용 중인 에이전트도 Pipeline에 표시된다.
+Pipeline 아래 Artifacts에 저장된 파일이 APK별로 표시된다. 대화형 터미널에서 산출물이 생성되면 Enter를 누를 때까지 분석 완료 후에도 대시보드가 열린다.
 
 - `--apk <APK 경로>`로 APK 하나를 지정한다. `apks/` 밖의 APK를 처리할 때 사용한다.
 - `--taint-paths <taint path json>`로 기존 FlowDroid의 `*.taint-paths.json`을 다시 매핑해 같은 디렉터리에 `*.java-slices.json`을 생성한다.
