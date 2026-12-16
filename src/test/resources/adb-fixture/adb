@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -eu
+
+if [ "${1:-}" = devices ]; then
+    printf 'List of devices attached\nSER123 device\n'
+    exit 0
+fi
+
+if [ "${3:-}" = shell ] && [ "${4:-}" = -n ]; then
+    printf '0\n0\n14\n34\narm64-v8a\narm64-v8a\n'
+    exit 0
+fi
+
+case "${3:-}" in
+    failure)
+        printf 'command failed\n' >&2
+        exit 7
+        ;;
+    big)
+        head -c 32769 /dev/zero | tr '\000' x
+        exit 0
+        ;;
+    binary)
+        printf '\377'
+        exit 0
+        ;;
+    binary-valid)
+        printf 'hello\000world'
+        exit 0
+        ;;
+    timeout)
+        exec sleep 70
+        ;;
+    concurrent)
+        printf 'start\n' >> target/adb-command-test-events
+        sleep 1
+        printf 'end\n' >> target/adb-command-test-events
+        exit 0
+        ;;
+esac
+
+i=0
+for argument in "$@"; do
+    printf '%s:%s\n' "$i" "$argument"
+    i=$((i + 1))
+done

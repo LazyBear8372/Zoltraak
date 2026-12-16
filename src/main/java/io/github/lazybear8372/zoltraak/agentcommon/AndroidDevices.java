@@ -1,6 +1,9 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -93,6 +96,16 @@ public final class AndroidDevices {
 		return device.readEnvironment();
 	}
 
+	CommandResult run(String id, List<String> arguments) throws IOException {
+		var device = devices.stream().filter(entry -> entry.id().equals(id)).findFirst()
+			.orElseThrow(() -> new IllegalArgumentException("Supply an available Android deviceId."));
+		if (arguments == null || arguments.isEmpty()
+			|| arguments.stream().anyMatch(argument -> argument == null || argument.isEmpty())) {
+			throw new IllegalArgumentException("Supply non-empty ADB arguments.");
+		}
+		return device.run(arguments);
+	}
+
 	private static Set<String> connectedSerials(String output) {
 		var serials = new TreeSet<String>();
 		for (String line : output.lines().toList()) {
@@ -135,6 +148,7 @@ public final class AndroidDevices {
 		});
 		Thread.startVirtualThread(capture);
 		try {
+			process.getOutputStream().close();
 			if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
 				throw new IOException("ADB timed out.");
 			}
@@ -142,7 +156,17 @@ public final class AndroidDevices {
 			if (data.length > MAX_ADB_OUTPUT_BYTES) {
 				throw new IOException("ADB returned too much output.");
 			}
-			return new AdbResult(process.exitValue(), new String(data, StandardCharsets.UTF_8));
+			try {
+				String output = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+					.onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data)).toString();
+				if (output.codePoints().anyMatch(value -> Character.isISOControl(value)
+					&& value != '\n' && value != '\r' && value != '\t')) {
+					throw new IOException("ADB returned binary or control-character output.");
+				}
+				return new AdbResult(process.exitValue(), output);
+			} catch (CharacterCodingException failure) {
+				throw new IOException("ADB output is not valid UTF-8.", failure);
+			}
 		} catch (InterruptedException failure) {
 			Thread.currentThread().interrupt();
 			throw new IOException("ADB command interrupted.", failure);
@@ -157,6 +181,9 @@ public final class AndroidDevices {
 	private record AdbResult(int exitCode, String output) {
 	}
 
+	record CommandResult(int exitCode, String output) {
+	}
+
 	private record Device(String id, String serial, Semaphore ticket) {
 		private Device(String id, String serial) {
 			this(id, serial, new Semaphore(1, true));
@@ -164,6 +191,17 @@ public final class AndroidDevices {
 
 		private boolean install(Path apk) throws IOException {
 			return withTicket(() -> installForCurrentUser(apk));
+		}
+
+		private CommandResult run(List<String> arguments) throws IOException {
+			return withTicket(() -> {
+				var command = new ArrayList<String>(arguments.size() + 2);
+				command.add("-s");
+				command.add(serial);
+				command.addAll(arguments);
+				var result = executeAdb(60, true, command.toArray(String[]::new));
+				return new CommandResult(result.exitCode(), result.output());
+			});
 		}
 
 		private boolean installForCurrentUser(Path apk) throws IOException {
