@@ -13,7 +13,11 @@ public record ReviewPrompt(String systemPrompt, List<String> userMessages) {
 	private static final String DEVICE_GUIDANCE = """
 
 		Use a connected physical device for dynamic verification.
-		When app controls are available, launch the installed target app on the designated physical device.
+		Use run_adb with deviceId and an arguments array to run ADB commands on the designated device.
+		For example, ["shell", "input", "tap", "300", "500"] taps the screen. Each array item is one ADB argument;
+		do not include the adb executable or the device serial. The tool returns exitCode and combined text output.
+		Commands time out after 60 seconds and text output is limited to 32 KiB; avoid interactive or binary-output commands.
+		Launch the installed target app on the designated physical device.
 		Use its normal features to observe whether the path identified by static analysis is reached and how its
 		validation and blocking behave. Always perform device checks safely. Stay within the authorized scope and avoid
 		actions that could disrupt servers. Record what you ran, what you observed, and what you could not verify.

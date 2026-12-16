@@ -22,4 +22,6 @@ Verifier와 Auditor가 공유하는 LLM 요청, JADX MCP 서버, 실물 기기 �
 
 `ReviewTools`는 `get_android_device_environment`를 LLM API의 함수 도구로 제공한다. LLM이 `deviceId`로 조회를 요청하면 `ReviewTools`가 `AndroidDevices`를 직접 호출하여 Android 버전, API 레벨, 지원 ABI를 반환한다.
 
-기기마다 티켓이 하나씩 있다. APK 설치와 환경 조회는 해당 기기의 티켓을 획득해 처리하고 끝나면 반납한다.
+`ReviewTools`는 동적 검증 중 `run_adb`도 제공한다. Verifier와 Auditor는 `deviceId`와 ADB 하위 명령의 인자 배열을 전달하며, 별도 명령 허용 목록은 없다. 종료 코드와 합쳐진 텍스트 출력을 돌려준다. 대화형 명령은 지원하지 않고 실행 시간은 60초, 출력은 32 KiB로 제한한다.
+
+기기마다 티켓이 하나씩 있다. APK 설치, 환경 조회, 범용 명령은 해당 기기의 티켓을 획득해 처리하고 끝나면 반납한다.

@@ -40,7 +40,7 @@ final class JadxReviewTools {
 		String run(MethodLookup lookup) throws IOException;
 	}
 
-	static final class MethodLookup {
+	static final class MethodLookup implements ReviewTools.Lookup {
 		private final McpSyncClient mcp;
 		private final Tool definition;
 
@@ -49,11 +49,13 @@ final class JadxReviewTools {
 			this.definition = definition;
 		}
 
-		Tool definition() {
+		@Override
+		public Tool definition() {
 			return definition;
 		}
 
-		ReviewTools.Result lookup(String name, JsonNode arguments) {
+		@Override
+		public ReviewTools.Result lookup(String name, JsonNode arguments) {
 			if (!METHOD_TOOL.equals(name)) {
 				return new ReviewTools.Result("Unknown tool. Use " + METHOD_TOOL + ".", true);
 			}
