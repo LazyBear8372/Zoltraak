@@ -25,4 +25,4 @@ Verifier는 세 가지 판정을 내린다.
 
 Auditor는 보고서를 검토한 결과 부족한 부분이 있다고 판단되면 Verifier에게 피드백을 보내고 Verifier는 피드백의 내용을 참고하여 보고서를 다시 작성한다. Auditor와 Verifier의 피드백 루프는 최대 3회 가능하다.
 
-피드백 루프 한계에 도달하거나 Auditor가 문제가 없다고 판단할 시 Verifier의 보고서가 로컬에 저장된다.
+Verifier는 Auditor의 검토가 끝날 때까지 새로운 code slice 분석 요청을 받지 않고 Auditor의 피드백을 기다린다. 피드백 루프 한계에 도달하거나 Auditor가 문제가 없다고 판단할 시 보고서를 로컬에 저장시키고 해당 세션을 닫고 새로운 세션에서 code slice를 받는다.
