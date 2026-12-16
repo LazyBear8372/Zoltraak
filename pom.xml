@@ -122,6 +122,44 @@
             </resource>
         </resources>
         <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <executable>${java.home}/bin/java</executable>
+                    <classpathScope>test</classpathScope>
+                    <environmentVariables>
+                        <PATH>${project.basedir}/src/test/resources/adb-fixture:${env.PATH}</PATH>
+                    </environmentVariables>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>test-android-device-commands</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.agentcommon.AndroidDevicesCommandTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>test-review-adb-tool</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.agentcommon.ReviewAdbToolTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- The JADX 1.5.7 release is available from GitHub Releases. -->
             <plugin>
                 <groupId>io.github.download-maven-plugin</groupId>

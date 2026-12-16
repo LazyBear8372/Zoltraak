@@ -24,6 +24,10 @@ case "${3:-}" in
         printf '\377'
         exit 0
         ;;
+    binary-valid)
+        printf 'hello\000world'
+        exit 0
+        ;;
     timeout)
         exec sleep 70
         ;;

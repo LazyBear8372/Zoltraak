@@ -26,6 +26,7 @@ public final class AndroidDevicesCommandTest {
 		expectFailure(() -> devices.run("device-1", List.of("shell", "")), "argument");
 		expectFailure(() -> devices.run("device-1", List.of("big")), "too much output");
 		expectFailure(() -> devices.run("device-1", List.of("binary")), "UTF-8");
+		expectFailure(() -> devices.run("device-1", List.of("binary-valid")), "binary");
 
 		Path events = Path.of("target", "adb-command-test-events");
 		Files.deleteIfExists(events);

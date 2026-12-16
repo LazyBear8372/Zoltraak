@@ -159,6 +159,10 @@ public final class AndroidDevices {
 			try {
 				String output = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
 					.onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data)).toString();
+				if (output.codePoints().anyMatch(value -> Character.isISOControl(value)
+					&& value != '\n' && value != '\r' && value != '\t')) {
+					throw new IOException("ADB returned binary or control-character output.");
+				}
 				return new AdbResult(process.exitValue(), output);
 			} catch (CharacterCodingException failure) {
 				throw new IOException("ADB output is not valid UTF-8.", failure);
