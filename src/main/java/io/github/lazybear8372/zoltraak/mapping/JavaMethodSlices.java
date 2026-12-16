@@ -23,10 +23,9 @@ public final class JavaMethodSlices {
 			return List.of();
 		}
 		try (var jadx = JadxOutput.decompile(apk)) {
-			var index = new JadxMethodIndex(jadx.sources());
 			var outputs = new ArrayList<Path>();
 			for (var input : inputs.entrySet()) {
-				outputs.add(writeReport(map(apk, input.getKey(), input.getValue(), index)));
+				outputs.add(writeReport(jadx.mapSlices(input.getKey(), input.getValue())));
 			}
 			return List.copyOf(outputs);
 		}
@@ -34,7 +33,7 @@ public final class JavaMethodSlices {
 
 	public static Path write(Path apk, Path input, TaintPaths taintPaths) throws IOException {
 		try (var jadx = JadxOutput.decompile(apk)) {
-			return writeReport(map(apk, input, taintPaths, new JadxMethodIndex(jadx.sources())));
+			return writeReport(jadx.mapSlices(input, taintPaths));
 		}
 	}
 

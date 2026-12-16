@@ -1,8 +1,8 @@
 package io.github.lazybear8372.zoltraak.auditor;
 
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
+import io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
-import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
 import io.github.lazybear8372.zoltraak.verifier.VerifierReport;
 import java.io.IOException;
