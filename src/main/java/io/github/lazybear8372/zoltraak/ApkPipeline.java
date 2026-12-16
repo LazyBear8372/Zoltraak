@@ -54,7 +54,6 @@ final class ApkPipeline {
 				var workers = verifiers.isEmpty() ? null : Executors.newFixedThreadPool(verifiers.size(), Thread.ofVirtual().factory())) {
 			var reviews = workers == null ? null : new ExecutorCompletionService<Boolean>(workers);
 			int outstanding = 0;
-			int capacity = verifiers.size() * 2;
 			boolean failed = false;
 			try {
 				for (var current = first; current != null; current = analysis.next()) {
@@ -67,10 +66,6 @@ final class ApkPipeline {
 							for (var finished = reviews.poll(); finished != null; finished = reviews.poll()) {
 								outstanding--;
 								failed |= result(finished);
-							}
-							if (outstanding == capacity) {
-								failed |= await(reviews, "a review");
-								outstanding--;
 							}
 							int flowNumber = index + 1;
 							Flow flow = slices.flows().get(index);

@@ -78,7 +78,7 @@ flowchart TB
 ## Orchestrator Program
 
 - 한 APK의 Identifier들을 병렬 실행한다. 각 Identifier의 결과를 완료 순서대로 FlowDroid에 넘기며, FlowDroid는 한 번에 정의 한 세트를 분석한다.
-- 매핑을 마친 경로는 가용 Verifier에 배정하고, 보고서는 가용 Auditor에게 전달한다. 역할별 동시 작업 수는 설정된 에이전트 수로 제한한다.
+- 매핑을 마친 경로를 검토 대기열에 추가하고, 가용 Verifier에 차례로 배정한다. Verifier가 모두 바빠도 FlowDroid와 매핑은 계속 진행한다. 검증 보고서는 가용 Auditor에게 전달하며, 역할별 동시 작업 수는 설정된 에이전트 수로 제한한다.
 - 배정된 Verifier와 Auditor는 감사 종료까지 경로별 대화 세션을 유지한다. 다음 경로에는 새 세션을 사용한다.
 - Verifier와 Auditor는 같은 실물 기기 목록을 공유한다. 각 기기의 설치와 환경 조회는 그 기기의 티켓을 획득한 뒤 실행하고 작업이 끝나면 반납한다.
 
