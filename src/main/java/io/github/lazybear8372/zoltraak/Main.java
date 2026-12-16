@@ -1,6 +1,7 @@
 package io.github.lazybear8372.zoltraak;
 
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
+import io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.auditor.AuditWorkflow;
 import io.github.lazybear8372.zoltraak.auditor.AuditorAgent;
 import io.github.lazybear8372.zoltraak.auditor.FinalAuditReport;
@@ -9,7 +10,7 @@ import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
 import io.github.lazybear8372.zoltraak.identifier.FlowDroidSourceSinkXml;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
-import io.github.lazybear8372.zoltraak.mapping.JadxMcpServer;
+import io.github.lazybear8372.zoltraak.mapping.JadxOutput;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
 import io.github.lazybear8372.zoltraak.verifier.VerifierAgent;
 import io.github.lazybear8372.zoltraak.verifier.VerifierReport;
@@ -126,11 +127,11 @@ public final class Main {
 			return false;
 		}
 		boolean failed = false;
-		try (var server = JadxMcpServer.startForMapping(apk)) {
+		try (var jadx = JadxOutput.decompile(apk); var server = JadxMcpServer.start(jadx)) {
 			int nextVerifier = 0;
 			int nextAuditor = 0;
 			for (var report : reports.entrySet()) {
-				var slices = server.mapSlices(report.getKey(), report.getValue());
+				var slices = jadx.mapSlices(report.getKey(), report.getValue());
 				Path output = JavaMethodSlices.writeReport(slices);
 				System.out.println("Java method slices: " + output);
 				for (int index = 0; index < slices.flows().size(); index++) {
@@ -177,35 +178,11 @@ public final class Main {
 			System.out.println("Java method slices: " + JavaMethodSlices.write(apk, input, taintPaths));
 			return;
 		}
-		try (var server = JadxMcpServer.start(apk)) {
+		try (var jadx = JadxOutput.decompile(apk)) {
 			if (taintPaths != null) {
-				System.out.println("Java method slices: " + server.writeSlices(input, taintPaths));
+				System.out.println("Java method slices: " + JavaMethodSlices.writeReport(jadx.mapSlices(input, taintPaths)));
 			}
-			System.out.printf("JADX MCP for %s: %s%n", apk, server.endpoint());
-			waitForMcpServer(server);
-		}
-	}
-
-	private static void waitForMcpServer(JadxMcpServer server) {
-		Thread shutdown = new Thread(() -> {
-			try {
-				server.close();
-			} catch (IOException failure) {
-				System.err.println(failure.getMessage());
-			}
-		}, "stop-jadx-mcp");
-		Runtime runtime = Runtime.getRuntime();
-		runtime.addShutdownHook(shutdown);
-		try {
-			server.awaitShutdown();
-		} catch (InterruptedException failure) {
-			Thread.currentThread().interrupt();
-		} finally {
-			try {
-				runtime.removeShutdownHook(shutdown);
-			} catch (IllegalStateException ignored) {
-				// The JVM is already running its shutdown hooks.
-			}
+			JadxMcpServer.serve(jadx);
 		}
 	}
 

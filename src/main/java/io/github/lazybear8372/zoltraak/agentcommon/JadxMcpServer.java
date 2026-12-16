@@ -1,6 +1,6 @@
-package io.github.lazybear8372.zoltraak.mapping;
+package io.github.lazybear8372.zoltraak.agentcommon;
 
-import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
+import io.github.lazybear8372.zoltraak.mapping.JadxOutput;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Status;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpSyncServer;
@@ -13,7 +13,6 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
@@ -23,18 +22,14 @@ import org.eclipse.jetty.server.ServerConnector;
 public final class JadxMcpServer implements AutoCloseable {
 	private static final String LOOPBACK = "127.0.0.1";
 	private static final String ENDPOINT = "/mcp";
-	private final Path apk;
 	private final JadxOutput output;
-	private final JadxMethodIndex methods;
 	private final Server http = new Server();
 	private final ServerConnector connector = new ServerConnector(http);
 	private final McpSyncServer mcp;
 	private boolean closed;
 
-	private JadxMcpServer(Path apk, JadxOutput output, boolean sweepIdleSessions) throws IOException {
-		this.apk = apk;
+	private JadxMcpServer(JadxOutput output, boolean sweepIdleSessions) {
 		this.output = output;
-		methods = new JadxMethodIndex(output.sources());
 
 		var transportBuilder = HttpServletStreamableServerTransportProvider.builder()
 			.mcpEndpoint(ENDPOINT)
@@ -73,29 +68,29 @@ public final class JadxMcpServer implements AutoCloseable {
 			.build();
 	}
 
-	public static JadxMcpServer start(Path apk) throws IOException {
-		return start(apk, true);
+	public static JadxMcpServer start(JadxOutput output) throws IOException {
+		return start(output, false);
 	}
 
-	public static JadxMcpServer startForMapping(Path apk) throws IOException {
-		return start(apk, false);
-	}
-
-	private static JadxMcpServer start(Path apk, boolean sweepIdleSessions) throws IOException {
-		JadxOutput output = JadxOutput.decompile(apk);
-		JadxMcpServer server;
-		try {
-			server = new JadxMcpServer(apk, output, sweepIdleSessions);
-		} catch (IOException | RuntimeException failure) {
-			closeAfterFailure(output, failure);
-			throw failure;
+	public static void serve(JadxOutput output) throws IOException {
+		try (var server = start(output, true)) {
+			System.out.printf("JADX MCP for %s: %s%n", output.apk(), server.endpoint());
+			server.waitForShutdown();
 		}
+	}
+
+	private static JadxMcpServer start(JadxOutput output, boolean sweepIdleSessions) throws IOException {
+		var server = new JadxMcpServer(output, sweepIdleSessions);
 		try {
 			server.http.start();
 			return server;
 		} catch (Exception failure) {
-			closeAfterFailure(server, failure);
-			throw new IOException("Could not start the JADX MCP server for " + apk + ": " + failure.getMessage(), failure);
+			try {
+				server.close();
+			} catch (IOException | RuntimeException cleanup) {
+				failure.addSuppressed(cleanup);
+			}
+			throw new IOException("Could not start the JADX MCP server for " + output.apk() + ": " + failure.getMessage(), failure);
 		}
 	}
 
@@ -103,21 +98,33 @@ public final class JadxMcpServer implements AutoCloseable {
 		return URI.create("http://" + LOOPBACK + ":" + connector.getLocalPort() + ENDPOINT);
 	}
 
-	public Path writeSlices(Path input, TaintPaths taintPaths) throws IOException {
-		return JavaMethodSlices.writeReport(mapSlices(input, taintPaths));
-	}
-
-	public JavaMethodSlices.Report mapSlices(Path input, TaintPaths taintPaths) throws IOException {
-		return JavaMethodSlices.map(apk, input, taintPaths, methods);
-	}
-
-	public void awaitShutdown() throws InterruptedException {
-		http.join();
+	private void waitForShutdown() {
+		Thread shutdown = new Thread(() -> {
+			// JVM shutdown can exit before the caller closes the decompiler output.
+			try (output) {
+				close();
+			} catch (IOException failure) {
+				System.err.println(failure.getMessage());
+			}
+		}, "stop-jadx-mcp");
+		Runtime runtime = Runtime.getRuntime();
+		runtime.addShutdownHook(shutdown);
+		try {
+			http.join();
+		} catch (InterruptedException failure) {
+			Thread.currentThread().interrupt();
+		} finally {
+			try {
+				runtime.removeShutdownHook(shutdown);
+			} catch (IllegalStateException ignored) {
+				// The JVM is already running its shutdown hooks.
+			}
+		}
 	}
 
 	private CallToolResult readMethod(Map<String, Object> arguments) {
 		try {
-			var method = methods.find((String) arguments.get("originalClassName"), (String) arguments.get("signature"));
+			var method = output.findJavaMethod((String) arguments.get("originalClassName"), (String) arguments.get("signature"));
 			if (method.status() == Status.MAPPED) {
 				return result(method.code(), false);
 			}
@@ -131,29 +138,19 @@ public final class JadxMcpServer implements AutoCloseable {
 		return CallToolResult.builder().content(List.of(TextContent.builder(message).build())).isError(error).build();
 	}
 
-	private static void closeAfterFailure(AutoCloseable resource, Exception failure) {
-		try {
-			resource.close();
-		} catch (Exception cleanup) {
-			failure.addSuppressed(cleanup);
-		}
-	}
-
 	@Override
 	public synchronized void close() throws IOException {
 		if (closed) {
 			return;
 		}
 		closed = true;
-		try (output) {
+		try {
+			mcp.close();
+		} finally {
 			try {
-				mcp.close();
-			} finally {
-				try {
-					http.stop();
-				} catch (Exception failure) {
-					throw new IOException("Could not stop the JADX MCP server.", failure);
-				}
+				http.stop();
+			} catch (Exception failure) {
+				throw new IOException("Could not stop the JADX MCP server.", failure);
 			}
 		}
 	}
