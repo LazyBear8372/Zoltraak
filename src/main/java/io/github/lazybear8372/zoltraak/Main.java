@@ -95,8 +95,7 @@ public final class Main {
 							definitions.isPresent() ? "FlowDroid XML: " + xml : "No source or sink positions to export.");
 						if (definitions.isPresent()) {
 							Path report = apkOutput.resolve(outputName + ".taint-paths.json");
-							var taintPaths = flowDroid.analyze(apk, definitions.get(), xml, identifier.vulnerabilityType());
-							JsonReports.write(report, taintPaths);
+							var taintPaths = flowDroid.analyze(apk, definitions.get(), xml, report, identifier.vulnerabilityType());
 							reports.put(report, taintPaths);
 							System.out.printf("[%s, %s] FlowDroid reported %d flow(s): %s%n",
 								apk, identifier.vulnerabilityType(), taintPaths.flows().size(), report);
