@@ -12,6 +12,7 @@ Verifier와 Auditor가 공유하는 LLM 요청, JADX MCP 서버, 실물 기기 �
 
 `ReviewAgent`는 `agents.yaml`의 `verifier.agents`와 `auditor.agents`에서 역할별 설정을 읽고, LLM 요청과 도구 호출을 공통으로 처리한다. 역할별 프롬프트는 `VerifierPrompt`와 `AuditorPrompt`에서 구성한다.
 
+같은 경로의 초기 검토와 후속 검토는 역할별 대화 이력을 공유한다. 다른 경로를 처리할 때는 새 대화 이력을 사용한다.
 
 ## 동적 검증 지원
 
@@ -20,3 +21,5 @@ Verifier와 Auditor가 공유하는 LLM 요청, JADX MCP 서버, 실물 기기 �
 `ReviewProviders`는 시스템 프롬프트와 함께 사용 가능한 도구의 이름, 설명, 인자 형식을 LLM API에 보낸다. LLM이 도구 호출을 요청하면 Zoltraak이 실행하고 결과를 다음 요청에 담아 돌려준다.
 
 `ReviewTools`는 `get_android_device_environment`를 LLM API의 함수 도구로 제공한다. LLM이 `deviceId`로 조회를 요청하면 `ReviewTools`가 `AndroidDevices`를 직접 호출하여 Android 버전, API 레벨, 지원 ABI를 반환한다.
+
+기기마다 티켓이 하나씩 있다. APK 설치와 환경 조회는 해당 기기의 티켓을 획득해 처리하고 끝나면 반납한다.

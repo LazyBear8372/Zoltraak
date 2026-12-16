@@ -3,6 +3,7 @@ package io.github.lazybear8372.zoltraak.auditor;
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
 import io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewPrompt;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
 import io.github.lazybear8372.zoltraak.verifier.VerifierReport;
 import java.io.IOException;
@@ -20,8 +21,18 @@ public record AuditorAgent(ReviewAgent agent) {
 
 	public AuditDecision audit(String vulnerabilityType, Flow flow, VerifierReport report, JadxMcpServer server,
 		AndroidDevices devices) throws IOException {
+		return audit(vulnerabilityType, flow, report, openSession(server, devices));
+	}
+
+	public ReviewAgent.Session openSession(JadxMcpServer server, AndroidDevices devices) {
+		return agent.openSession("auditor", server.endpoint(), devices);
+	}
+
+	public AuditDecision audit(String vulnerabilityType, Flow flow, VerifierReport report, ReviewAgent.Session session)
+			throws IOException {
 		var prompt = AuditorPrompt.create(vulnerabilityType, agent.additionalPrompt(), flow, report);
-		return AuditDecision.parse(agent.request("auditor", prompt, server.endpoint(), devices), flow.slices().size());
+		var continuation = new ReviewPrompt(prompt.systemPrompt(), List.of(prompt.userMessages().getLast()));
+		return AuditDecision.parse(session.followUp(prompt, continuation), flow.slices().size());
 	}
 
 	@Override
