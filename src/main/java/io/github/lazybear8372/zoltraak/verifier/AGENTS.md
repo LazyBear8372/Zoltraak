@@ -1,0 +1,28 @@
+# Verifier
+
+taint 경로가 취약한지 판단하는 AI agent
+
+## code slice 분석
+
+FlowDroid가 탐지하고 Mapping이 Java 메서드 단위로 변환한 taint 경로를 분석한다.
+
+## tool
+
+`get_java_method`: JADX를 이용해서 Java로 디컴파일된 관련 메서드, 분기 조건, 입력값 검증 로직 등을 확인하는 MCP 서버를 사용한다.
+
+`get_android_device_environment`:  `--dynamic` 옵션이 주어진 경우 사용 가능. 실물 기기의 Android 버전, API 레벨, 지원 ABI 조회.
+
+`run_adb`: `--dynamic` 옵션이 주어진 경우 사용 가능. 지정된 실물 기기에서 ADB 명령을 실행하여 동적 검증 수행.
+
+## 보고서 제작 및 전달
+
+주어진 taint 경로별로 `identifier-<번호>.verifier-<경로 번호>.json`이라는 이름의 보고서를 작성한다. 이 보고서는 Verifier가 작성한 보고서를 검토하는 역할을 하는 Auditor 에이전트에게 객체로 제공된다.
+
+Verifier는 세 가지 판정을 내린다.
+- SUPPORTED: 취약점 가설을 뒷받침하는 근거가 존재함.
+- NOT_SUPPORTED: 해당 경로에서 취약점 가설이 성립하지 않음.
+- INSUFFICIENT_EVIDENCE: 근거가 부족하여 판단할 수 없음.
+
+Auditor는 보고서를 검토한 결과 부족한 부분이 있다고 판단되면 Verifier에게 피드백을 보내고 Verifier는 피드백의 내용을 참고하여 보고서를 다시 작성한다. Auditor와 Verifier의 피드백 루프는 최대 3회 가능하다.
+
+피드백 루프 한계에 도달하거나 Auditor가 문제가 없다고 판단할 시 Verifier의 보고서가 로컬에 저장된다.
