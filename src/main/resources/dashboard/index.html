@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zoltraak · Pipeline monitor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wordmark"><span aria-hidden="true">&gt;_</span>ZOLTRAAK</div>
+    <div id="connection" class="with-dot" data-status="WAITING" role="status">Connecting…</div>
+  </header>
+  <main>
+    <h1>Pipeline monitor</h1>
+    <div class="run-summary panel">
+      <div class="apk-details">
+        <strong id="apk-name">Preparing run</strong>
+        <span id="apk-position" hidden></span>
+      </div>
+      <div class="run-details">
+        <span id="run-status" class="badge with-dot" data-status="WAITING" role="status">Waiting</span>
+        <time id="run-elapsed" aria-label="Run elapsed time">—</time>
+      </div>
+    </div>
+    <section aria-labelledby="pipeline-heading">
+      <h2 id="pipeline-heading" tabindex="-1">Pipeline</h2>
+      <div class="panel pipeline">
+        <div id="pipeline-graph" class="pipeline-graph">
+          <div id="pipeline-lanes" class="pipeline-lanes"></div>
+          <svg id="pipeline-edges" class="pipeline-edges" aria-hidden="true">
+            <defs>
+              <marker id="arrow-past" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8"
+                      markerUnits="userSpaceOnUse" orient="auto"><path class="arrow-past" d="M0 0 L8 4 L0 8 Z"/></marker>
+              <marker id="arrow-live" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8"
+                      markerUnits="userSpaceOnUse" orient="auto"><path class="arrow-live" d="M0 0 L8 4 L0 8 Z"/></marker>
+              <marker id="arrow-revision" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8"
+                      markerUnits="userSpaceOnUse" orient="auto"><path class="arrow-revision" d="M0 0 L8 4 L0 8 Z"/></marker>
+              <marker id="arrow-device" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8"
+                      markerUnits="userSpaceOnUse" orient="auto"><path class="arrow-device" d="M0 0 L8 4 L0 8 Z"/></marker>
+            </defs>
+            <g id="pipeline-paths"></g>
+          </svg>
+        </div>
+        <ul id="pipeline-handoffs" class="sr-only" aria-label="Pipeline connections" hidden></ul>
+        <div class="pipeline-legend" aria-label="Connection legend">
+          <span class="legend-past">Past transfer</span>
+          <span class="legend-live">Active transfer</span>
+          <span class="legend-revision">Revision request</span>
+          <span id="legend-device" class="legend-device" hidden>Device in use</span>
+        </div>
+      </div>
+    </section>
+    <section aria-labelledby="artifacts-heading">
+      <h2 id="artifacts-heading">Artifacts</h2>
+      <div id="artifacts" class="panel artifacts">
+        <p id="artifacts-empty" class="artifacts-empty">No artifacts yet.</p>
+      </div>
+    </section>
+  </main>
+  <dialog id="node-details" class="node-details panel" aria-labelledby="node-detail-title">
+    <div class="node-details-header">
+      <h2 id="node-detail-title"></h2>
+      <button type="button" id="node-detail-close" autofocus>Close</button>
+    </div>
+    <dl class="node-details-fields">
+      <div><dt id="node-detail-status-label">Status</dt><dd><span id="node-detail-status" class="badge with-dot" aria-live="polite"></span></dd></div>
+      <div data-detail="agent"><dt>Model</dt><dd id="node-detail-model"></dd></div>
+      <div data-detail="agent"><dt>Current task</dt><dd id="node-detail-task" aria-live="polite"></dd></div>
+      <div data-detail="agent"><dt>Elapsed</dt><dd><time id="node-detail-elapsed">—</time></dd></div>
+      <div data-detail="stage"><dt>Work</dt><dd id="node-detail-work"></dd></div>
+      <div data-detail="device"><dt>Activity</dt><dd id="node-detail-device-activity"></dd></div>
+      <div data-detail="device"><dt>Agent</dt><dd id="node-detail-device-agent" aria-live="polite"></dd></div>
+    </dl>
+  </dialog>
+</body>
+</html>

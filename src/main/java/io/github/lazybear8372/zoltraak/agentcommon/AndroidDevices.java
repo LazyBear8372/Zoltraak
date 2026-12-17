@@ -7,14 +7,16 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 public final class AndroidDevices {
@@ -32,9 +34,14 @@ public final class AndroidDevices {
 		""";
 
 	private final List<Device> devices;
+	private final Map<String, DeviceStatus> statuses = new LinkedHashMap<>();
+	private Consumer<List<DeviceStatus>> observer;
 
 	private AndroidDevices(List<Device> devices) {
 		this.devices = List.copyOf(devices);
+		for (Device device : devices) {
+			statuses.put(device.id(), new DeviceStatus(device.id(), Connection.CONNECTED, Activity.IDLE, null));
+		}
 	}
 
 	public static AndroidDevices disabled() {
@@ -44,11 +51,14 @@ public final class AndroidDevices {
 	public static AndroidDevices discover() throws IOException {
 		var devices = new ArrayList<Device>();
 		IOException lastFailure = null;
-		for (String serial : connectedSerials(runAdb("devices"))) {
+		for (var entry : deviceConnections(runAdb("devices")).entrySet()) {
+			if (entry.getValue() != Connection.CONNECTED) {
+				continue;
+			}
 			String id = "device-" + (devices.size() + 1);
-			var device = new Device(id, serial);
+			var device = new Device(id, entry.getKey());
 			try {
-				device.readEnvironment();
+				device.queryEnvironment();
 				devices.add(device);
 			} catch (IOException failure) {
 				if (Thread.currentThread().isInterrupted()) {
@@ -63,11 +73,73 @@ public final class AndroidDevices {
 		return new AndroidDevices(devices);
 	}
 
+	public Monitor monitor(Consumer<List<DeviceStatus>> listener) {
+		if (!enabled()) {
+			return () -> { };
+		}
+		synchronized (this) {
+			observer = listener;
+			publishStatuses();
+		}
+		var poller = Thread.startVirtualThread(this::pollConnections);
+		return () -> {
+			synchronized (this) {
+				observer = null;
+			}
+			poller.interrupt();
+		};
+	}
+
+	private void pollConnections() {
+		while (!Thread.currentThread().isInterrupted()) {
+			try {
+				TimeUnit.SECONDS.sleep(2);
+			} catch (InterruptedException stopped) {
+				Thread.currentThread().interrupt();
+				return;
+			}
+			try {
+				updateConnections(deviceConnections(runAdb("devices")), Connection.DISCONNECTED);
+			} catch (IOException unavailable) {
+				if (!Thread.currentThread().isInterrupted()) {
+					updateConnections(Map.of(), Connection.UNKNOWN);
+				}
+			}
+		}
+	}
+
+	private synchronized void updateConnections(Map<String, Connection> connections, Connection absent) {
+		boolean changed = false;
+		for (Device device : devices) {
+			var previous = statuses.get(device.id());
+			var connection = connections.getOrDefault(device.serial(), absent);
+			if (connection != previous.connection()) {
+				statuses.put(device.id(), new DeviceStatus(device.id(), connection, previous.activity(), previous.agentId()));
+				changed = true;
+			}
+		}
+		if (changed) {
+			publishStatuses();
+		}
+	}
+
+	private synchronized void updateActivity(String id, Activity activity, String agentId) {
+		var previous = statuses.get(id);
+		statuses.put(id, new DeviceStatus(id, previous.connection(), activity, agentId));
+		publishStatuses();
+	}
+
+	private void publishStatuses() {
+		if (observer != null) {
+			observer.accept(List.copyOf(statuses.values()));
+		}
+	}
+
 	public void install(Path apk) throws IOException {
 		var failures = new ArrayList<String>();
 		for (Device device : devices) {
 			try {
-				boolean installed = device.install(apk);
+				boolean installed = withTicket(device, Activity.INSTALLING, null, () -> device.installForCurrentUser(apk));
 				System.out.printf("%s on %s: %s%n", apk.getFileName(), device.id(),
 					installed ? "Installed" : "Already installed (version unverified)");
 			} catch (IOException failure) {
@@ -90,31 +162,42 @@ public final class AndroidDevices {
 		return devices.stream().map(Device::id).toList();
 	}
 
-	Environment readEnvironment(String id) throws IOException {
+	Environment readEnvironment(String id, String agentId) throws IOException {
 		var device = devices.stream().filter(entry -> entry.id().equals(id)).findFirst()
 			.orElseThrow(() -> new IllegalArgumentException("Supply an available Android deviceId."));
-		return device.readEnvironment();
+		return withTicket(device, Activity.IN_USE, agentId, device::queryEnvironment);
 	}
 
 	CommandResult run(String id, List<String> arguments) throws IOException {
+		return run(id, arguments, null);
+	}
+
+	CommandResult run(String id, List<String> arguments, String agentId) throws IOException {
 		var device = devices.stream().filter(entry -> entry.id().equals(id)).findFirst()
 			.orElseThrow(() -> new IllegalArgumentException("Supply an available Android deviceId."));
 		if (arguments == null || arguments.isEmpty()
 			|| arguments.stream().anyMatch(argument -> argument == null || argument.isEmpty())) {
 			throw new IllegalArgumentException("Supply non-empty ADB arguments.");
 		}
-		return device.run(arguments);
+		return withTicket(device, Activity.IN_USE, agentId, () -> device.run(arguments));
 	}
 
-	private static Set<String> connectedSerials(String output) {
-		var serials = new TreeSet<String>();
+	private static Map<String, Connection> deviceConnections(String output) {
+		var connections = new TreeMap<String, Connection>();
 		for (String line : output.lines().toList()) {
-			String[] fields = line.strip().split("\\s+");
-			if (fields.length == 2 && fields[1].equals("device") && physicalSerialCandidate(fields[0])) {
-				serials.add(fields[0]);
+			String[] fields = line.strip().split("\\s+", 3);
+			if (fields.length < 2 || !physicalSerialCandidate(fields[0])) {
+				continue;
 			}
+			var connection = switch (fields[1]) {
+				case "device" -> fields.length == 2 ? Connection.CONNECTED : Connection.UNKNOWN;
+				case "offline" -> Connection.OFFLINE;
+				case "unauthorized" -> Connection.UNAUTHORIZED;
+				default -> Connection.UNKNOWN;
+			};
+			connections.put(fields[0], connection);
 		}
-		return serials;
+		return connections;
 	}
 
 	private static boolean physicalSerialCandidate(String serial) {
@@ -184,24 +267,54 @@ public final class AndroidDevices {
 	record CommandResult(int exitCode, String output) {
 	}
 
+	public enum Connection {
+		CONNECTED, OFFLINE, UNAUTHORIZED, DISCONNECTED, UNKNOWN
+	}
+
+	public enum Activity {
+		IDLE, INSTALLING, IN_USE
+	}
+
+	public record DeviceStatus(String id, Connection connection, Activity activity, String agentId) {
+	}
+
+	@FunctionalInterface
+	public interface Monitor extends AutoCloseable {
+		@Override
+		void close();
+	}
+
+	private <T> T withTicket(Device device, Activity activity, String agentId, DeviceOperation<T> operation) throws IOException {
+		try {
+			device.ticket().acquire();
+		} catch (InterruptedException failure) {
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while waiting for " + device.id() + ".", failure);
+		}
+		try {
+			updateActivity(device.id(), activity, agentId);
+			return operation.run();
+		} finally {
+			try {
+				updateActivity(device.id(), Activity.IDLE, null);
+			} finally {
+				device.ticket().release();
+			}
+		}
+	}
+
 	private record Device(String id, String serial, Semaphore ticket) {
 		private Device(String id, String serial) {
 			this(id, serial, new Semaphore(1, true));
 		}
 
-		private boolean install(Path apk) throws IOException {
-			return withTicket(() -> installForCurrentUser(apk));
-		}
-
 		private CommandResult run(List<String> arguments) throws IOException {
-			return withTicket(() -> {
-				var command = new ArrayList<String>(arguments.size() + 2);
-				command.add("-s");
-				command.add(serial);
-				command.addAll(arguments);
-				var result = executeAdb(60, true, command.toArray(String[]::new));
-				return new CommandResult(result.exitCode(), result.output());
-			});
+			var command = new ArrayList<String>(arguments.size() + 2);
+			command.add("-s");
+			command.add(serial);
+			command.addAll(arguments);
+			var result = executeAdb(60, true, command.toArray(String[]::new));
+			return new CommandResult(result.exitCode(), result.output());
 		}
 
 		private boolean installForCurrentUser(Path apk) throws IOException {
@@ -223,10 +336,6 @@ public final class AndroidDevices {
 			throw new IOException(failureMessage + " (" + reason + ").");
 		}
 
-		private Environment readEnvironment() throws IOException {
-			return withTicket(this::queryEnvironment);
-		}
-
 		private Environment queryEnvironment() throws IOException {
 			String[] fields = runAdb("-s", serial, "shell", "-n", "-T", READ_ENVIRONMENT).split("\\R", -1);
 			if (fields.length < 6) {
@@ -245,19 +354,6 @@ public final class AndroidDevices {
 			return new Environment(id, version, Integer.parseInt(sdk), List.of(abis.split(",")));
 		}
 
-		private <T> T withTicket(DeviceOperation<T> operation) throws IOException {
-			try {
-				ticket.acquire();
-			} catch (InterruptedException failure) {
-				Thread.currentThread().interrupt();
-				throw new IOException("Interrupted while waiting for " + id + ".", failure);
-			}
-			try {
-				return operation.run();
-			} finally {
-				ticket.release();
-			}
-		}
 	}
 
 	@FunctionalInterface
