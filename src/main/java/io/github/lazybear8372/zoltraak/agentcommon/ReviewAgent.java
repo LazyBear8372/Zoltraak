@@ -69,7 +69,7 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 					case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort, history);
 					case Gemini gemini -> ReviewProviders.gemini(requestPrompt, tools, gemini, model, reasoningEffort, history);
 					case OpenRouterIdentifierClient openRouter ->
-						ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), model, reasoningEffort, history);
+						ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), role, model, reasoningEffort, history);
 				};
 			});
 		}

@@ -16,8 +16,10 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 
 public final class ReviewWebSearchTest {
@@ -40,7 +42,10 @@ public final class ReviewWebSearchTest {
 	}
 
 	public static void main(String[] args) throws Exception {
-		testOpenRouter();
+		testOpenRouter("auditor", Set.of("decision", "summary", "concerns"),
+			"{\"decision\":\"APPROVE\",\"summary\":\"review\",\"concerns\":[]}");
+		testOpenRouter("verifier", Set.of("verdict", "summary", "evidence", "limitations"),
+			"{\"verdict\":\"SUPPORTED\",\"summary\":\"review\",\"evidence\":[],\"limitations\":[]}");
 		testOpenAi();
 		testClaude();
 		testGemini("gemini-3.8-flash", true);
@@ -48,22 +53,33 @@ public final class ReviewWebSearchTest {
 		System.out.println("ReviewWebSearchTest passed");
 	}
 
-	private static void testOpenRouter() throws Exception {
+	private static void testOpenRouter(String role, Set<String> requiredFields, String review) throws Exception {
 		try (var fixture = new Fixture("""
 			{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[
 				{"type":"function","id":"call_1","function":{"name":"get_java_method","arguments":"{}"}}]}}]}
 			""", """
-			{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"review"}}]}
-			""")) {
+			{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":%s}}]}
+			""".formatted(JSON.writeValueAsString(review)))) {
 			var constructor = OpenRouterChatClient.class.getDeclaredConstructor(String.class, URI.class);
 			constructor.setAccessible(true);
 			try (var client = constructor.newInstance("fixture", URI.create(fixture.url()))) {
-				check("review".equals(ReviewProviders.openRouter(PROMPT, TOOLS, client, "qwen/qwen4-max", "default",
+				check(review.equals(ReviewProviders.openRouter(PROMPT, TOOLS, client, role, "qwen/qwen4-max", "default",
 					new ReviewProviders.History())), "OpenRouter review failed.");
 			}
 			for (var request : fixture.requests(2)) {
 				check(contains(request.path("tools"), "type", "openrouter:web_search"), "OpenRouter search is missing.");
 				check(request.path("tools").toString().contains("get_java_method"), "OpenRouter lost the JADX tool.");
+				check(request.path("provider").path("require_parameters").asBoolean(), "OpenRouter may ignore the schema.");
+				var format = request.path("response_format");
+				check("json_schema".equals(format.path("type").asText()), "OpenRouter did not request structured output.");
+				var declaration = format.path("json_schema");
+				check((role + "_review").equals(declaration.path("name").asText()) && declaration.path("strict").asBoolean(),
+					"Wrong or non-strict OpenRouter schema for " + role);
+				var schema = declaration.path("schema");
+				var required = new HashSet<String>();
+				schema.path("required").forEach(field -> required.add(field.asText()));
+				check(requiredFields.equals(required) && !schema.path("additionalProperties").asBoolean(true),
+					"Wrong OpenRouter response fields for " + role);
 			}
 		}
 	}

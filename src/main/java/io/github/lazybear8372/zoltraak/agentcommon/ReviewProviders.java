@@ -190,10 +190,11 @@ final class ReviewProviders {
 		}
 	}
 
-	static String openRouter(ReviewPrompt prompt, ReviewTools tools, OpenRouterChatClient client, String model, String effort,
-			History history) throws IOException {
+	static String openRouter(ReviewPrompt prompt, ReviewTools tools, OpenRouterChatClient client, String role, String model,
+			String effort, History history) throws IOException {
 		var request = client.request(model, effort);
 		request.putObject("provider").put("require_parameters", true);
+		request.set("response_format", JSON.valueToTree(OpenRouterReviewFormat.forRole(role)));
 		var declarations = request.putArray("tools");
 		declarations.addObject().put("type", "openrouter:web_search");
 		for (var tool : tools.definitions()) {
