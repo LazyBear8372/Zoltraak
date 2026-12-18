@@ -170,6 +170,18 @@
                             </arguments>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>test-apk-candidate-extractor</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractorTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <!-- The JADX 1.5.7 release is available from GitHub Releases. -->

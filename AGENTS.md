@@ -60,7 +60,7 @@ flowchart TB
 
 ## Flow
 
-1. Source/Sink 판정: APK의 모든 DEX에서 번들 라이브러리를 포함해 외부 API 호출과 외부 API가 선언한 콜백의 구현을 추려 source, sink 후보 목록을 만든다. 취약점 유형별 SourceSinkIdentifier LLM이 후보 목록을 살펴보고 source, sink를 추려 FlowDroid용 XML 파일을 만든다. Identifier LLM 하나당 XML 파일 하나를 만든다.
+1. Source/Sink 판정: [Identifier 후보 추출 규칙](src/main/java/io/github/lazybear8372/zoltraak/identifier/AGENTS.md)에 따라 APK의 DEX에서 외부 API 호출과 콜백 구현을 추린다. 취약점 유형별 SourceSinkIdentifier LLM이 후보 목록을 살펴보고 source, sink를 추려 FlowDroid용 XML 파일을 만든다. Identifier LLM 하나당 XML 파일 하나를 만든다.
 2. 정적 분석: Identifier가 생성한 Source/Sink XML 파일 하나당 FlowDroid를 한 번 실행한다. 기본 라이브러리 요약을 사용해 각 source에서 sink 방향으로 정방향 추적하고, 연결된 Jimple 경로를 복원한다.
 3. Jimple–Java 매핑: JADX의 `mapping.json`에 있는 원래 클래스명과 DEX 메서드 시그니처로 Jimple 문장이 속한 Java 메서드를 찾는다. APK당 한 번 JADX로 디컴파일하고 매핑을 `identifier-<설정 순번>.java-slices.json`에 저장한다.
 4. 유형별 검증: Verifier 세션 하나에 Jimple taint 경로 하나를 배정한다. 같은 APK를 보는 Verifier와 Auditor는 JADX MCP 서버 하나를 공유하고, 각 메서드의 Java 본문을 필요할 때 JADX MCP 서버에 요청하여 읽는다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. Verifier 에이전트는 판정과 근거를 검증해 경로별 JSON 보고서로 저장한다.
