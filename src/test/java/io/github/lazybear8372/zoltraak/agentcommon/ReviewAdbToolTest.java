@@ -14,8 +14,8 @@ public final class ReviewAdbToolTest {
 	public static void main(String[] args) throws Exception {
 		var lookup = new ReviewTools.Lookup() {
 			@Override
-			public Tool definition() {
-				return Tool.builder("get_java_method", Map.of("type", "object")).description("Read a method.").build();
+			public List<Tool> definitions() {
+				return List.of(Tool.builder("get_java_method", Map.of("type", "object")).description("Read a method.").build());
 			}
 
 			@Override

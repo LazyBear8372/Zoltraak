@@ -27,8 +27,12 @@ final class ReviewTools {
 		this.jadx = jadx;
 		this.devices = devices;
 		this.agentId = agentId;
-		definitions = devices.enabled() ? List.of(jadx.definition(), deviceTool(devices.ids()), adbTool(devices.ids()))
-			: List.of(jadx.definition());
+		var available = new ArrayList<>(jadx.definitions());
+		if (devices.enabled()) {
+			available.add(deviceTool(devices.ids()));
+			available.add(adbTool(devices.ids()));
+		}
+		definitions = List.copyOf(available);
 	}
 
 	private static Tool deviceTool(List<String> ids) {
@@ -102,7 +106,7 @@ final class ReviewTools {
 	}
 
 	interface Lookup {
-		Tool definition();
+		List<Tool> definitions();
 
 		Result lookup(String name, JsonNode arguments);
 	}

@@ -1,5 +1,6 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
+import io.github.lazybear8372.zoltraak.ApkManifest;
 import io.github.lazybear8372.zoltraak.mapping.JadxOutput;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Status;
 import io.modelcontextprotocol.server.McpServer;
@@ -20,6 +21,8 @@ import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 
 public final class JadxMcpServer implements AutoCloseable {
+	static final String METHOD_TOOL = "get_java_method";
+	static final String MANIFEST_TOOL = "get_android_manifest";
 	private static final String LOOPBACK = "127.0.0.1";
 	private static final String ENDPOINT = "/mcp";
 	private final JadxOutput output;
@@ -57,14 +60,21 @@ public final class JadxMcpServer implements AutoCloseable {
 					"description", "The method name and DEX descriptor from the Java method slice")),
 			"required", List.of("originalClassName", "signature"),
 			"additionalProperties", false);
-		var tool = Tool.builder("get_java_method", schema)
+		var readOnly = ToolAnnotations.builder().readOnlyHint(true).openWorldHint(false).build();
+		var methodTool = Tool.builder(METHOD_TOOL, schema)
 			.description("Read a single decompiled Java method from this server's APK.")
-			.annotations(ToolAnnotations.builder().readOnlyHint(true).openWorldHint(false).build())
+			.annotations(readOnly)
+			.build();
+		var manifestTool = Tool.builder(MANIFEST_TOOL,
+				Map.of("type", "object", "properties", Map.of(), "required", List.of(), "additionalProperties", false))
+			.description("Read this APK's AndroidManifest.xml, including SDK targets, permissions, and component declarations.")
+			.annotations(readOnly)
 			.build();
 		mcp = McpServer.sync(transport)
 			.serverInfo("zoltraak-jadx", JadxOutput.version())
 			.capabilities(ServerCapabilities.builder().tools(false).build())
-			.toolCall(tool, (exchange, request) -> readMethod(request.arguments()))
+			.toolCall(methodTool, (exchange, request) -> readMethod(request.arguments()))
+			.toolCall(manifestTool, (exchange, request) -> readManifest(request.arguments()))
 			.build();
 	}
 
@@ -131,6 +141,17 @@ public final class JadxMcpServer implements AutoCloseable {
 			return result("Java method unavailable (" + method.status() + ").", true);
 		} catch (IOException failure) {
 			return result("Could not read the decompiled class.", true);
+		}
+	}
+
+	private CallToolResult readManifest(Map<String, Object> arguments) {
+		if (arguments != null && !arguments.isEmpty()) {
+			return result("get_android_manifest takes no arguments.", true);
+		}
+		try {
+			return result(ApkManifest.readXml(output.apk()), false);
+		} catch (IOException failure) {
+			return result("Could not read AndroidManifest.xml from this APK.", true);
 		}
 	}
 
