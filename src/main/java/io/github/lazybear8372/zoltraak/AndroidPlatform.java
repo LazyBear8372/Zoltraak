@@ -6,9 +6,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.OptionalInt;
 import java.util.Properties;
-import java.util.zip.ZipFile;
 import soot.jimple.infoflow.android.axml.AXmlHandler;
-import soot.jimple.infoflow.android.axml.parsers.AXML20Parser;
 
 record AndroidPlatform(Path jar, String reason) {
 	private static final String JAR_NAME = "android.jar";
@@ -59,27 +57,11 @@ record AndroidPlatform(Path jar, String reason) {
 	}
 
 	private static OptionalInt readCompileSdk(Path apk) throws IOException {
-		try (var archive = new ZipFile(apk.toFile())) {
-			var manifest = archive.getEntry("AndroidManifest.xml");
-			if (manifest == null) {
-				throw new IOException("AndroidManifest.xml is missing.");
-			}
-			try (var input = archive.getInputStream(manifest)) {
-				var parser = new AXML20Parser();
-				parser.parseFile(input.readAllBytes());
-				var root = parser.getDocument().getRootNode();
-				if (root == null || !"manifest".equals(root.getTag())) {
-					throw new IOException("Expected a manifest root element.");
-				}
-				var attribute = root.getAttribute("compileSdkVersion");
-				if (attribute == null || !AXmlHandler.ANDROID_NAMESPACE.equals(attribute.getNamespace())) {
-					return OptionalInt.empty();
-				}
-				return OptionalInt.of(parseApiLevel(String.valueOf(attribute.getValue()), "android:compileSdkVersion"));
-			}
-		} catch (IOException | RuntimeException failure) {
-			throw new IOException("Could not read the Android manifest in " + apk + ": " + failure.getMessage(), failure);
+		var attribute = ApkManifest.read(apk).getRootNode().getAttribute("compileSdkVersion");
+		if (attribute == null || !AXmlHandler.ANDROID_NAMESPACE.equals(attribute.getNamespace())) {
+			return OptionalInt.empty();
 		}
+		return OptionalInt.of(parseApiLevel(String.valueOf(attribute.getValue()), "android:compileSdkVersion"));
 	}
 
 	private static void verifyApiLevel(Path apk, Path jar, int expected) throws IOException {

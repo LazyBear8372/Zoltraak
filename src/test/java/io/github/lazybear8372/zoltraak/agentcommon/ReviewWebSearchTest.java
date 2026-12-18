@@ -27,8 +27,8 @@ public final class ReviewWebSearchTest {
 	private static final ReviewPrompt PROMPT = new ReviewPrompt("Review Android API behavior.", List.of("Review this call."));
 	private static final ReviewTools TOOLS = new ReviewTools(new ReviewTools.Lookup() {
 		@Override
-		public Tool definition() {
-			return Tool.builder("get_java_method", Map.of("type", "object")).description("Read a method.").build();
+		public List<Tool> definitions() {
+			return List.of(Tool.builder("get_java_method", Map.of("type", "object")).description("Read a method.").build());
 		}
 
 		@Override

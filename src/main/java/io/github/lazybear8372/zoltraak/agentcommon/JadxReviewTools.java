@@ -1,5 +1,8 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
+import static io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer.MANIFEST_TOOL;
+import static io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer.METHOD_TOOL;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.lazybear8372.zoltraak.RequestException;
 import io.github.lazybear8372.zoltraak.RequestException.Kind;
@@ -13,11 +16,10 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 final class JadxReviewTools {
-	private static final String METHOD_TOOL = "get_java_method";
-
 	private JadxReviewTools() {
 	}
 
@@ -27,9 +29,13 @@ final class JadxReviewTools {
 			.build();
 		try (var mcp = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(30)).build()) {
 			mcp.initialize();
-			var tool = mcp.listTools().tools().stream().filter(t -> METHOD_TOOL.equals(t.name())).findFirst()
-				.orElseThrow(() -> new RequestException(Kind.JADX_MCP_ERROR, "JADX MCP does not provide " + METHOD_TOOL + "."));
-			return review.run(new MethodLookup(mcp, tool));
+			var tools = mcp.listTools().tools().stream()
+				.filter(tool -> METHOD_TOOL.equals(tool.name()) || MANIFEST_TOOL.equals(tool.name()))
+				.toList();
+			if (tools.stream().noneMatch(tool -> METHOD_TOOL.equals(tool.name()))) {
+				throw new RequestException(Kind.JADX_MCP_ERROR, "JADX MCP does not provide " + METHOD_TOOL + ".");
+			}
+			return review.run(new McpLookup(mcp, tools));
 		} catch (McpError failure) {
 			throw new RequestException(Kind.JADX_MCP_ERROR, "Could not initialize the review agent's JADX MCP session.", failure);
 		}
@@ -37,27 +43,20 @@ final class JadxReviewTools {
 
 	@FunctionalInterface
 	interface Review {
-		String run(MethodLookup lookup) throws IOException;
+		String run(ReviewTools.Lookup lookup) throws IOException;
 	}
 
-	static final class MethodLookup implements ReviewTools.Lookup {
-		private final McpSyncClient mcp;
-		private final Tool definition;
-
-		private MethodLookup(McpSyncClient mcp, Tool definition) {
-			this.mcp = mcp;
-			this.definition = definition;
-		}
-
-		@Override
-		public Tool definition() {
-			return definition;
-		}
-
+	private record McpLookup(McpSyncClient mcp, List<Tool> definitions) implements ReviewTools.Lookup {
 		@Override
 		public ReviewTools.Result lookup(String name, JsonNode arguments) {
-			if (!METHOD_TOOL.equals(name)) {
-				return new ReviewTools.Result("Unknown tool. Use " + METHOD_TOOL + ".", true);
+			if (definitions.stream().noneMatch(tool -> tool.name().equals(name))) {
+				return new ReviewTools.Result("Unknown JADX MCP tool.", true);
+			}
+			if (MANIFEST_TOOL.equals(name)) {
+				if (arguments != null && !arguments.isNull() && !(arguments.isObject() && arguments.isEmpty())) {
+					return new ReviewTools.Result(MANIFEST_TOOL + " takes no arguments.", true);
+				}
+				return call(name, Map.of());
 			}
 			if (arguments == null || !arguments.isObject()) {
 				return new ReviewTools.Result("Supply the lookup arguments as a JSON object.", true);
@@ -67,12 +66,15 @@ final class JadxReviewTools {
 			if (className == null || className.isBlank() || signature == null || signature.isBlank() || arguments.size() != 2) {
 				return new ReviewTools.Result("Supply originalClassName and signature as non-empty strings.", true);
 			}
+			return call(name, Map.of("originalClassName", className, "signature", signature));
+		}
+
+		private ReviewTools.Result call(String name, Map<String, Object> arguments) {
 			try {
-				var result = mcp.callTool(CallToolRequest.builder(METHOD_TOOL)
-					.arguments(Map.of("originalClassName", className, "signature", signature)).build());
+				var result = mcp.callTool(CallToolRequest.builder(name).arguments(arguments).build());
 				return result.content().stream().filter(TextContent.class::isInstance).map(TextContent.class::cast)
 					.map(text -> new ReviewTools.Result(text.text(), Boolean.TRUE.equals(result.isError()))).findFirst()
-					.orElse(new ReviewTools.Result("JADX MCP returned no method text.", true));
+					.orElse(new ReviewTools.Result("JADX MCP returned no text for " + name + ".", true));
 			} catch (McpError failure) {
 				return new ReviewTools.Result("JADX MCP lookup failed: " + failure.getMessage(), true);
 			}
