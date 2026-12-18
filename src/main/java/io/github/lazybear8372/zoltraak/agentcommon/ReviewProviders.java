@@ -4,15 +4,20 @@ import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.ToolResultBlockParam;
+import com.anthropic.models.messages.WebSearchTool20250305;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.google.genai.types.Content;
 import com.google.genai.types.FinishReason;
+import com.google.genai.types.FunctionCallingConfig;
+import com.google.genai.types.FunctionCallingConfigMode;
 import com.google.genai.types.FunctionDeclaration;
 import com.google.genai.types.FunctionResponse;
+import com.google.genai.types.GoogleSearch;
 import com.google.genai.types.Part;
 import com.google.genai.types.Tool;
+import com.google.genai.types.ToolConfig;
 import com.openai.core.JsonValue;
 import com.openai.models.responses.EasyInputMessage;
 import com.openai.models.responses.FunctionTool;
@@ -22,6 +27,7 @@ import com.openai.models.responses.ResponseInputItem;
 import com.openai.models.responses.ResponseOutputItem;
 import com.openai.models.responses.ResponseOutputMessage.Phase;
 import com.openai.models.responses.ResponseStatus;
+import com.openai.models.responses.WebSearchTool;
 import io.github.lazybear8372.zoltraak.RequestException;
 import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
@@ -43,8 +49,9 @@ final class ReviewProviders {
 
 	static String openAi(ReviewPrompt prompt, ReviewTools tools, OpenAi client, String model, String effort, History history)
 		throws IOException {
-		var request = client.requestBuilder(model, effort).instructions(prompt.systemPrompt())
-			.store(false).addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT);
+		var request = client.requestBuilder(model, effort).instructions(prompt.webSearchSystemPrompt())
+			.store(false).addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT)
+			.addTool(WebSearchTool.builder().type(WebSearchTool.Type.WEB_SEARCH).build());
 		for (var tool : tools.definitions()) {
 			var parameters = FunctionTool.Parameters.builder();
 			tool.inputSchema().forEach((key, value) -> parameters.putAdditionalProperty(key, JsonValue.from(value)));
@@ -67,6 +74,7 @@ final class ReviewProviders {
 			for (var item : output) {
 				item.message().map(ResponseInputItem::ofResponseOutputMessage).ifPresent(input::add);
 				item.reasoning().map(ResponseInputItem::ofReasoning).ifPresent(input::add);
+				item.webSearchCall().map(ResponseInputItem::ofWebSearchCall).ifPresent(input::add);
 				item.functionCall().map(ResponseInputItem::ofFunctionCall).ifPresent(input::add);
 			}
 			if (calls.isEmpty()) {
@@ -86,7 +94,8 @@ final class ReviewProviders {
 
 	static String claude(ReviewPrompt prompt, ReviewTools tools, Claude client, String model, String effort, History history)
 		throws IOException {
-		var request = client.requestBuilder(model, effort).system(prompt.systemPrompt()).maxTokens(8192);
+		var request = client.requestBuilder(model, effort).system(prompt.webSearchSystemPrompt()).maxTokens(8192)
+			.addTool(WebSearchTool20250305.builder().build());
 		for (var tool : tools.definitions()) {
 			var schema = com.anthropic.core.JsonValue.from(tool.inputSchema()).convert(com.anthropic.models.messages.Tool.InputSchema.class);
 			request.addTool(com.anthropic.models.messages.Tool.builder().name(tool.name()).description(tool.description())
@@ -105,6 +114,11 @@ final class ReviewProviders {
 				history.claude = List.copyOf(messages);
 				return response.content().stream().flatMap(block -> block.text().stream())
 					.map(text -> text.text()).collect(Collectors.joining("\n"));
+			}
+			if (StopReason.PAUSE_TURN.equals(reason)) {
+				request.addMessage(response);
+				messages.add(builder -> builder.addMessage(response));
+				continue;
 			}
 			if (!StopReason.TOOL_USE.equals(reason)) {
 				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "Claude stopped before returning a complete review.");
@@ -129,10 +143,17 @@ final class ReviewProviders {
 		throws IOException {
 		var functions = tools.definitions().stream().map(tool -> FunctionDeclaration.builder().name(tool.name())
 			.description(tool.description()).parametersJsonSchema(tool.inputSchema()).build()).toList();
-		var config = client.requestBuilder(effort)
-			.systemInstruction(Content.fromParts(Part.fromText(prompt.systemPrompt())))
-			.tools(Tool.builder().functionDeclarations(functions).build())
-			.build();
+		var functionsTool = Tool.builder().functionDeclarations(functions).build();
+		var request = client.requestBuilder(effort).systemInstruction(Content.fromParts(Part.fromText(prompt.systemPrompt())))
+			.tools(functionsTool);
+		// Google Search can be combined with custom functions on the Gemini 3 and 4 families.
+		if (model.matches("(?:models/)?gemini-[34](?:[.-].*)?")) {
+			request.systemInstruction(Content.fromParts(Part.fromText(prompt.webSearchSystemPrompt())))
+				.tools(functionsTool, Tool.builder().googleSearch(GoogleSearch.builder()).build())
+				.toolConfig(ToolConfig.builder().includeServerSideToolInvocations(true)
+					.functionCallingConfig(FunctionCallingConfig.builder().mode(FunctionCallingConfigMode.Known.VALIDATED)));
+		}
+		var config = request.build();
 		var messages = new ArrayList<>(history.gemini);
 		messages.add(Content.builder().role("user").parts(prompt.userMessages().stream().map(Part::fromText).toList()).build());
 		while (true) {
@@ -174,12 +195,13 @@ final class ReviewProviders {
 		var request = client.request(model, effort);
 		request.putObject("provider").put("require_parameters", true);
 		var declarations = request.putArray("tools");
+		declarations.addObject().put("type", "openrouter:web_search");
 		for (var tool : tools.definitions()) {
 			declarations.addObject().put("type", "function").putObject("function")
 				.put("name", tool.name()).put("description", tool.description()).set("parameters", JSON.valueToTree(tool.inputSchema()));
 		}
 		var messages = request.putArray("messages");
-		messages.addObject().put("role", "system").put("content", prompt.systemPrompt());
+		messages.addObject().put("role", "system").put("content", prompt.webSearchSystemPrompt());
 		messages.addAll(history.openRouter);
 		for (String message : prompt.userMessages()) {
 			messages.addObject().put("role", "user").put("content", message);
