@@ -44,10 +44,11 @@ public final class FlowDroidSourceSinkXml {
 	public static Optional<ISourceSinkDefinitionProvider> export(Path output, List<BatchResponse> batches) throws IOException {
 		List<MethodDefinition> methods = new ArrayList<>();
 		for (int index = 0; index < batches.size(); index++) {
+			int batchNumber = index + 1;
 			try {
-				methods.addAll(parseBatch(batches.get(index)));
+				methods.addAll(parseBatch(batches.get(index), batchNumber));
 			} catch (IllegalArgumentException failure) {
-				throw new IOException("Invalid Identifier response in batch " + (index + 1) + ": "
+				throw new IOException("Invalid Identifier response in batch " + batchNumber + ": "
 					+ failure.getMessage(), failure);
 			}
 		}
@@ -69,7 +70,7 @@ public final class FlowDroidSourceSinkXml {
 		return Optional.of(definitions);
 	}
 
-	private static List<MethodDefinition> parseBatch(BatchResponse batch) {
+	private static List<MethodDefinition> parseBatch(BatchResponse batch, int batchNumber) {
 		JsonNode results;
 		try {
 			results = JSON.readTree(batch.text()).path("results");
@@ -96,7 +97,7 @@ public final class FlowDroidSourceSinkXml {
 				throw new IllegalArgumentException("Expected a positions array for candidate " + id + ".");
 			}
 			if (!positions.isEmpty()) {
-				methods.put(id, parseMethod(candidate, positions));
+				parseMethod(candidate, positions, batchNumber).ifPresent(method -> methods.put(id, method));
 			}
 		}
 		if (!remaining.isEmpty()) {
@@ -105,7 +106,7 @@ public final class FlowDroidSourceSinkXml {
 		return List.copyOf(methods.values());
 	}
 
-	private static MethodDefinition parseMethod(Candidate candidate, JsonNode positions) {
+	private static Optional<MethodDefinition> parseMethod(Candidate candidate, JsonNode positions, int batchNumber) {
 		MethodTypeDesc descriptor = MethodTypeDesc.ofDescriptor(candidate.method().descriptor());
 		Map<Integer, EnumSet<Role>> parameters = new TreeMap<>();
 		EnumSet<Role> returnRoles = EnumSet.noneOf(Role.class);
@@ -117,7 +118,12 @@ public final class FlowDroidSourceSinkXml {
 				default -> throw new IllegalArgumentException("Invalid role for candidate " + candidate.candidateId() + ".");
 			};
 			int index = positionIndex(position, descriptor, candidate.candidateId());
-			if (callback && ((index == RETURN) != (role == Role.SINK))) {
+			if (callback && index != RETURN && role == Role.SINK) {
+				System.err.printf("Skipped callback parameter sink in Identifier batch %d for candidate %d (parameter %d).%n",
+					batchNumber, candidate.candidateId(), index);
+				continue;
+			}
+			if (callback && index == RETURN && role == Role.SOURCE) {
 				throw new IllegalArgumentException("Unsupported callback position for candidate " + candidate.candidateId()
 					+ ". Expected a parameter source or return sink.");
 			}
@@ -127,13 +133,16 @@ public final class FlowDroidSourceSinkXml {
 				parameters.computeIfAbsent(index, ignored -> EnumSet.noneOf(Role.class)).add(role);
 			}
 		}
+		if (parameters.isEmpty() && returnRoles.isEmpty()) {
+			return Optional.empty();
+		}
 		String parameterTypes = descriptor.parameterList().stream()
 			.map(FlowDroidSourceSinkXml::javaType)
 			.collect(Collectors.joining(","));
 		String owner = javaType(ClassDesc.ofDescriptor(candidate.method().owner()));
 		String signature = "<%s: %s %s(%s)>".formatted(owner, javaType(descriptor.returnType()),
 			candidate.method().name(), parameterTypes);
-		return new MethodDefinition(signature, candidate.callType(), parameters, returnRoles);
+		return Optional.of(new MethodDefinition(signature, candidate.callType(), parameters, returnRoles));
 	}
 
 	private static int positionIndex(JsonNode position, MethodTypeDesc descriptor, int id) {
