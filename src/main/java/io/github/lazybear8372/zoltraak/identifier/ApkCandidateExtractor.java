@@ -51,10 +51,13 @@ public final class ApkCandidateExtractor {
 		Map<String, ClassInfo> apkClasses = new HashMap<>();
 		Set<MethodSignature> calls = new HashSet<>();
 		for (ClassDef type : classes.values()) {
+			boolean includeCallSites = !isBundledAndroidLibrary(type.getType());
 			Map<MethodId, Integer> methods = new HashMap<>();
 			for (Method method : type.getMethods()) {
 				methods.put(MethodId.of(signatureOf(method)), method.getAccessFlags());
-				collectCalls(method, calls);
+				if (includeCallSites) {
+					collectCalls(method, calls);
+				}
 			}
 			apkClasses.put(type.getType(), new ClassInfo(type.getSuperclass(), type.getInterfaces(), methods));
 		}
@@ -72,6 +75,9 @@ public final class ApkCandidateExtractor {
 	private List<Callback> findCallbacks(TypeHierarchy hierarchy, Map<String, ClassInfo> apkClasses) {
 		Map<MethodSignature, Set<MethodSignature>> matches = new HashMap<>();
 		for (String type : apkClasses.keySet()) {
+			if (isBundledAndroidLibrary(type)) {
+				continue;
+			}
 			for (String ancestor : hierarchy.lineage(type)) {
 				if (apkClasses.containsKey(ancestor) || ancestor.equals("Ljava/lang/Object;")) {
 					continue;
@@ -83,6 +89,9 @@ public final class ApkCandidateExtractor {
 						continue;
 					}
 					String owner = hierarchy.declaringOwner(type, method).orElseThrow();
+					if (isBundledAndroidLibrary(owner)) {
+						continue;
+					}
 					ClassInfo implementation = apkClasses.get(owner);
 					Integer implementationFlags = implementation == null ? null : implementation.methods().get(method);
 					if (implementationFlags != null && isVisibleInstanceMethod(implementationFlags)
@@ -193,6 +202,10 @@ public final class ApkCandidateExtractor {
 		return (flags & (ACC_PUBLIC | ACC_PROTECTED)) != 0 && (flags & ACC_STATIC) == 0;
 	}
 
+	private static boolean isBundledAndroidLibrary(String owner) {
+		return owner.startsWith("Landroid/support/") || owner.startsWith("Landroid/arch/");
+	}
+
 	private record MethodId(String name, String descriptor) {
 		private static MethodId of(MethodSignature signature) {
 			return new MethodId(signature.name(), signature.descriptor());
@@ -230,7 +243,7 @@ public final class ApkCandidateExtractor {
 				return Optional.of(new ExternalCall(call, false));
 			}
 			String owner = declaration.get();
-			if (apkClasses.containsKey(owner)) {
+			if (apkClasses.containsKey(owner) && !isBundledAndroidLibrary(owner)) {
 				return Optional.empty();
 			}
 			return Optional.of(new ExternalCall(method.declaredBy(owner), true));

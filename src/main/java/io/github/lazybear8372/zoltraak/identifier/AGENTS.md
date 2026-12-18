@@ -2,7 +2,9 @@
 
 ## source, sink 후보 추출
 
-APK의 DEX에서 APK 외부 메서드 호출과, `android.jar`에 선언된 프레임워크 콜백을 앱이 구현한 메서드를 source·sink 후보로 추출한다. APK 내부 선언이 확인된 호출은 제외하고, `android.jar`에서 선언을 찾으면 그 시그니처를 사용하고 `declarationResolved: true`로 표시한다. 선언을 못 찾으면 DEX 시그니처를 유지하고 `declarationResolved: false`로 표시한다.
+APK의 모든 DEX 클래스를 메서드 선언 해석에 사용한다. `android.support.*`와 `android.arch.*` 코드에서 발생한 호출과 두 패키지에서 구현한 콜백은 후보 수집에서 제외한다.
+
+나머지 앱과 라이브러리 코드에서 호출한 APK 외부 메서드와 두 패키지의 API는 외부 API 후보로 추출한다. 선언을 찾으면 선언 시그니처와 `declarationResolved: true`를 사용한다. 선언을 못 찾으면 DEX 시그니처와 `declarationResolved: false`를 사용한다. 프레임워크 콜백 후보는 `android.jar`의 선언에 대응하는 APK 구현 메서드다.
 
 source, sink 후보 추출은 APK별로 한 번만 수행된다.
 
