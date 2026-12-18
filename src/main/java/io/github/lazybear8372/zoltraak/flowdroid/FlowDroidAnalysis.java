@@ -24,9 +24,11 @@ import soot.jimple.infoflow.sourcesSinks.definitions.MethodSourceSinkDefinition;
 
 public final class FlowDroidAnalysis {
 	private final Path androidJar;
+	private final PendingIntentFlags pendingIntentFlags;
 
-	public FlowDroidAnalysis(Path androidJar) {
+	public FlowDroidAnalysis(Path androidJar) throws IOException {
 		this.androidJar = androidJar;
+		pendingIntentFlags = new PendingIntentFlags(androidJar);
 	}
 
 	public TaintPaths analyze(Path apk, ISourceSinkDefinitionProvider definitions, Path sourceSinkXml, Path output,
@@ -70,7 +72,7 @@ public final class FlowDroidAnalysis {
 		return taintPaths;
 	}
 
-	private static TaintFlow toTaintFlow(IInfoflowCFG cfg, DataFlowResult flow) {
+	private TaintFlow toTaintFlow(IInfoflowCFG cfg, DataFlowResult flow) {
 		Stmt[] reconstructed = flow.getSource().getPath();
 		List<PathStep> path = reconstructed == null ? List.of() : Arrays.stream(reconstructed)
 			.map(statement -> toStep(cfg, statement))
@@ -78,7 +80,7 @@ public final class FlowDroidAnalysis {
 		return new TaintFlow(toEndpoint(cfg, flow.getSource()), toEndpoint(cfg, flow.getSink()), path);
 	}
 
-	private static Endpoint toEndpoint(IInfoflowCFG cfg, AbstractResultSourceSinkInfo endpoint) {
+	private Endpoint toEndpoint(IInfoflowCFG cfg, AbstractResultSourceSinkInfo endpoint) {
 		Stmt statement = endpoint.getStmt();
 		PathStep step = toStep(cfg, statement);
 		String signature = step.methodSignature();
@@ -90,8 +92,8 @@ public final class FlowDroidAnalysis {
 		return new Endpoint(signature, step);
 	}
 
-	private static PathStep toStep(IInfoflowCFG cfg, Stmt statement) {
+	private PathStep toStep(IInfoflowCFG cfg, Stmt statement) {
 		var method = cfg == null ? null : cfg.getMethodOf(statement);
-		return new PathStep(method == null ? null : method.getSignature(), statement.toString());
+		return new PathStep(method == null ? null : method.getSignature(), statement.toString(), pendingIntentFlags.resolve(statement));
 	}
 }
