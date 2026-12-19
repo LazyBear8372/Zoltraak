@@ -24,12 +24,12 @@ Android SDK Platform-Tools(adb, 동적분석용)
 ├── apks/                                            # 기본 분석 대상 APK 디렉터리
 ├── src/main/java/io/github/lazybear8372/zoltraak/   # Java 소스의 기본 패키지
 │   ├── Main.java                                    # CLI 진입점과 분석 흐름 조율
-│   ├── agentcommon/                                 # verifier, auditor 공통 도구(에이전트 생성, 동적검증)
+│   ├── agentcommon/                                 # verifier, auditor 공통 도구(에이전트 생성, 동적검증, JADX 원본 Java 검색, AndroidManifest.xml 조회, 상수 FLAG 조회)
 │   ├── auditor/                                     # 검증 보고서 감사와 최종 보고서 작성
 │   ├── dashboard/                                   # 로컬 웹 대시보드 서버와 실행 상태
 │   ├── flowdroid/                                   # FlowDroid 정적 분석과 taint 경로 추출
 │   ├── identifier/                                  # API 후보 추출과 source·sink 분류
-│   ├── mapping/                                     # Jimple–Java 매핑과 Java 메서드 조회
+│   ├── mapping/                                     # Jimple–Java 매핑
 │   ├── openrouter/                                  # OpenRouter API 연동
 │   └── verifier/                                    # 경로별 취약점 검증과 보고서 작성
 └── target/source-sinks/                             # 실행별 분석 산출물과 보고서 저장 위치

@@ -60,7 +60,7 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 			if (!client.supportsReasoningEffort(reasoningEffort)) {
 				throw new RequestException(Kind.INVALID_CONFIGURATION, "The reasoningEffort in " + section + " is unsupported.");
 			}
-			var requestPrompt = prompt.withDeviceGuidance(devices);
+			var requestPrompt = prompt.withLookupGuidance().withDeviceGuidance(devices);
 			var tools = new ReviewTools(jadxTools, devices, id);
 			return switch (client) {
 				case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort, history);
