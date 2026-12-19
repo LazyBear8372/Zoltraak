@@ -14,6 +14,7 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
@@ -31,7 +32,7 @@ public final class JadxMcpServer implements AutoCloseable {
 	private final McpSyncServer mcp;
 	private boolean closed;
 
-	private JadxMcpServer(JadxOutput output, boolean sweepIdleSessions) {
+	private JadxMcpServer(JadxOutput output, Path androidJar, boolean sweepIdleSessions) {
 		this.output = output;
 
 		var transportBuilder = HttpServletStreamableServerTransportProvider.builder()
@@ -70,27 +71,35 @@ public final class JadxMcpServer implements AutoCloseable {
 			.description("Read this APK's AndroidManifest.xml, including SDK targets, permissions, and component declarations.")
 			.annotations(readOnly)
 			.build();
-		mcp = McpServer.sync(transport)
+		var server = McpServer.sync(transport)
 			.serverInfo("zoltraak-jadx", JadxOutput.version())
 			.capabilities(ServerCapabilities.builder().tools(false).build())
 			.toolCall(methodTool, (exchange, request) -> readMethod(request.arguments()))
-			.toolCall(manifestTool, (exchange, request) -> readManifest(request.arguments()))
-			.build();
+			.toolCall(manifestTool, (exchange, request) -> readManifest(request.arguments()));
+		if (androidJar != null) {
+			var lookup = new AndroidFlagLookup(androidJar);
+			server.toolCall(AndroidFlagLookup.definition(readOnly), (exchange, request) -> readFlags(lookup, request.arguments()));
+		}
+		mcp = server.build();
 	}
 
 	public static JadxMcpServer start(JadxOutput output) throws IOException {
-		return start(output, false);
+		return start(output, null);
+	}
+
+	public static JadxMcpServer start(JadxOutput output, Path androidJar) throws IOException {
+		return start(output, androidJar, false);
 	}
 
 	public static void serve(JadxOutput output) throws IOException {
-		try (var server = start(output, true)) {
+		try (var server = start(output, null, true)) {
 			System.out.printf("JADX MCP for %s: %s%n", output.apk(), server.endpoint());
 			server.waitForShutdown();
 		}
 	}
 
-	private static JadxMcpServer start(JadxOutput output, boolean sweepIdleSessions) throws IOException {
-		var server = new JadxMcpServer(output, sweepIdleSessions);
+	private static JadxMcpServer start(JadxOutput output, Path androidJar, boolean sweepIdleSessions) throws IOException {
+		var server = new JadxMcpServer(output, androidJar, sweepIdleSessions);
 		try {
 			server.http.start();
 			return server;
@@ -157,6 +166,16 @@ public final class JadxMcpServer implements AutoCloseable {
 
 	private static CallToolResult result(String message, boolean error) {
 		return CallToolResult.builder().content(List.of(TextContent.builder(message).build())).isError(error).build();
+	}
+
+	private static CallToolResult readFlags(AndroidFlagLookup lookup, Map<String, Object> arguments) {
+		try {
+			return result(lookup.lookup(arguments), false);
+		} catch (IllegalArgumentException failure) {
+			return result(failure.getMessage(), true);
+		} catch (IOException failure) {
+			return result("Could not read constants from the selected android.jar.", true);
+		}
 	}
 
 	@Override

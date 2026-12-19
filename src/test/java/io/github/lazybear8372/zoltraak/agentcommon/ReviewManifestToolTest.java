@@ -1,5 +1,7 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
+import static io.github.lazybear8372.zoltraak.agentcommon.AndroidFlagLookup.FLAG_TOOL;
+import static java.lang.classfile.ClassFile.ACC_FINAL;
 import static java.lang.classfile.ClassFile.ACC_PUBLIC;
 import static java.lang.classfile.ClassFile.ACC_STATIC;
 import static pxb.android.axml.NodeVisitor.TYPE_FIRST_INT;
@@ -16,13 +18,22 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x;
 import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore;
 import com.android.tools.smali.dexlib2.writer.pool.DexPool;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.lazybear8372.zoltraak.mapping.JadxOutput;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
+import java.io.IOException;
 import java.io.StringReader;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.attribute.ConstantValueAttribute;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -39,27 +50,70 @@ public final class ReviewManifestToolTest {
 
 	public static void main(String[] args) throws Exception {
 		Path apk = Files.createTempFile("review-manifest-", ".apk");
+		Path sdk = Files.createTempFile("review-sdk-", ".jar");
 		try {
 			writeApk(apk);
-			try (var jadx = JadxOutput.decompile(apk); var server = JadxMcpServer.start(jadx)) {
+			try (var jar = new JarOutputStream(Files.newOutputStream(sdk))) {
+				writeConstants(jar, "android.app.PendingIntent", Map.of("FLAG_UPDATE_CURRENT", 134217728));
+				writeConstants(jar, "demo.OtherFlags$Nested", Map.of("FIRST", 2, "SECOND", 4, "HIGH", Long.MIN_VALUE));
+			}
+			try (var jadx = JadxOutput.decompile(apk); var server = JadxMcpServer.start(jadx, args.length == 0 ? sdk : Path.of(args[0]))) {
 				String xml = JadxReviewTools.run(server.endpoint(), lookup -> {
 					var tools = new ReviewTools(lookup, AndroidDevices.disabled());
 					var names = tools.definitions().stream().map(Tool::name).toList();
-					check(names.containsAll(List.of("get_java_method", "get_android_manifest")), "A review tool was not exposed.");
+					check(names.containsAll(List.of("get_java_method", "get_android_manifest", FLAG_TOOL)), "A review tool was not exposed.");
 					var manifest = tools.call("get_android_manifest", "{}");
 					check(!manifest.error(), "Manifest lookup failed: " + manifest.text());
 					check(tools.call("get_android_manifest", "{\"path\":\"other.apk\"}").error(),
 						"Manifest lookup accepted an argument.");
 					var method = tools.call("get_java_method", "{\"originalClassName\":\"demo.App\",\"signature\":\"review()V\"}");
 					check(!method.error() && method.text().contains("review("), "Java method lookup failed: " + method.text());
+					verifyFlags(tools, args.length == 0);
 					return manifest.text();
 				});
 				checkXml(xml);
 			}
 		} finally {
 			Files.deleteIfExists(apk);
+			Files.deleteIfExists(sdk);
 		}
 		System.out.println("ReviewManifestToolTest passed");
+	}
+
+	private static void verifyFlags(ReviewTools tools, boolean fixture) throws IOException {
+		var json = new ObjectMapper();
+		var pending = tools.call(FLAG_TOOL, "{\"className\":\"android.app.PendingIntent\",\"value\":\"134217728\"}");
+		check(!pending.error() && json.readTree(pending.text()).at("/exactMatches/0/name").asText().equals("FLAG_UPDATE_CURRENT"),
+			"PendingIntent flag lookup failed: " + pending.text());
+		if (fixture) {
+			var combined = tools.call(FLAG_TOOL, "{\"className\":\"demo.OtherFlags$Nested\",\"value\":\"0x6\"}");
+			var matches = json.readTree(combined.text()).path("bitMatches");
+			check(!combined.error() && matches.size() == 2 && matches.path(0).path("name").asText().equals("FIRST")
+				&& matches.path(1).path("name").asText().equals("SECOND"), "Combined flags were lost: " + combined.text());
+			var high = tools.call(FLAG_TOOL, "{\"className\":\"demo.OtherFlags$Nested\",\"value\":\"0x8000000000000000\"}");
+			check(!high.error() && json.readTree(high.text()).at("/exactMatches/0/name").asText().equals("HIGH"),
+				"64-bit flag lookup failed: " + high.text());
+		} else {
+			var secure = tools.call(FLAG_TOOL, "{\"className\":\"android.view.WindowManager$LayoutParams\",\"value\":\"0x2000\"}");
+			check(!secure.error() && json.readTree(secure.text()).at("/exactMatches/0/name").asText().equals("FLAG_SECURE"),
+				"SDK lookup outside PendingIntent failed: " + secure.text());
+			System.out.println("Verified FLAG_UPDATE_CURRENT and WindowManager.LayoutParams.FLAG_SECURE against the Android SDK.");
+		}
+		check(tools.call(FLAG_TOOL, "{\"className\":\"android.app.MissingFlagClass\",\"value\":\"0\"}").error(),
+			"A missing SDK class was accepted.");
+		check(tools.call(FLAG_TOOL, "{\"className\":\"android.app.PendingIntent\",\"value\":\"18446744073709551616\"}").error(),
+			"An out-of-range integer was accepted.");
+	}
+
+	private static void writeConstants(JarOutputStream jar, String name, Map<String, Number> constants) throws IOException {
+		byte[] bytes = ClassFile.of().build(ClassDesc.of(name), builder -> constants.forEach((field, value) -> {
+			var constant = value instanceof Long wide ? ConstantValueAttribute.of(wide) : ConstantValueAttribute.of(value.intValue());
+			var type = value instanceof Long ? ConstantDescs.CD_long : ConstantDescs.CD_int;
+			builder.withField(field, type, definition -> definition.withFlags(ACC_PUBLIC | ACC_STATIC | ACC_FINAL).with(constant));
+		}));
+		jar.putNextEntry(new JarEntry(name.replace('.', '/') + ".class"));
+		jar.write(bytes);
+		jar.closeEntry();
 	}
 
 	private static void checkXml(String xml) throws Exception {

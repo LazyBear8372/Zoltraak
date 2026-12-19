@@ -25,6 +25,7 @@ public record TaintPaths(String apk, String vulnerabilityType, String sourceSink
 		}
 	}
 
+	// Retained for reading taint reports created before the SDK lookup tool.
 	public record SdkFlags(int argumentIndex, int value, List<String> names, int unresolvedBits) {
 	}
 }
