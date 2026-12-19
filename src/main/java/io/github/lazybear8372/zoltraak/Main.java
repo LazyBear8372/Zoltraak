@@ -1,7 +1,6 @@
 package io.github.lazybear8372.zoltraak;
 
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
-import io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer;
 import io.github.lazybear8372.zoltraak.auditor.AuditorAgent;
 import io.github.lazybear8372.zoltraak.dashboard.PipelineDashboard;
 import io.github.lazybear8372.zoltraak.dashboard.PipelineProgress;
@@ -10,7 +9,6 @@ import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifier;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifiers;
-import io.github.lazybear8372.zoltraak.mapping.JadxOutput;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices;
 import io.github.lazybear8372.zoltraak.verifier.VerifierAgent;
 import java.io.IOException;
@@ -24,7 +22,7 @@ import java.util.Map;
 
 public final class Main {
 	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--android-jar <path>] [--dynamic]"
-		+ " [--taint-paths <taint-paths.json>] [--serve-jadx-mcp]";
+		+ " [--taint-paths <taint-paths.json>]";
 
 	private Main() {
 	}
@@ -32,7 +30,7 @@ public final class Main {
 	public static void main(String[] args) {
 		try {
 			Options options = parseOptions(args);
-			if (options.taintPaths() != null || options.serveJadxMcp()) {
+			if (options.taintPaths() != null) {
 				replay(options);
 				return;
 			}
@@ -127,32 +125,15 @@ public final class Main {
 
 	private static void replay(Options options) throws IOException {
 		Path input = options.taintPaths();
-		TaintPaths taintPaths = input == null ? null : JsonReports.read(input, TaintPaths.class);
-		Path apk = options.apkPath();
-		if (apk == null) {
-			if (taintPaths == null) {
-				throw new IllegalArgumentException("Supply --apk or --taint-paths with --serve-jadx-mcp.");
-			}
-			apk = Path.of(taintPaths.apk());
-		}
-		apk = requireApk(apk);
-		if (!options.serveJadxMcp()) {
-			System.out.println("Java method slices: " + JavaMethodSlices.write(apk, input, taintPaths));
-			return;
-		}
-		try (var jadx = JadxOutput.decompile(apk)) {
-			if (taintPaths != null) {
-				System.out.println("Java method slices: " + JavaMethodSlices.writeReport(jadx.mapSlices(input, taintPaths)));
-			}
-			JadxMcpServer.serve(jadx);
-		}
+		TaintPaths taintPaths = JsonReports.read(input, TaintPaths.class);
+		Path apk = requireApk(options.apkPath() == null ? Path.of(taintPaths.apk()) : options.apkPath());
+		System.out.println("Java method slices: " + JavaMethodSlices.write(apk, input, taintPaths));
 	}
 
 	private static Options parseOptions(String[] args) {
 		Path apkPath = null;
 		Path androidJar = null;
 		Path taintPaths = null;
-		boolean serveJadxMcp = false;
 		boolean dynamic = false;
 		for (int index = 0; index < args.length; index++) {
 			switch (args[index]) {
@@ -178,19 +159,18 @@ public final class Main {
 						throw new IllegalArgumentException("Expected a taint-paths.json report: " + taintPaths);
 					}
 				}
-				case "--serve-jadx-mcp" -> serveJadxMcp = true;
 				case "--dynamic" -> dynamic = true;
 				default -> throw new IllegalArgumentException(USAGE);
 			}
 		}
-		boolean replay = taintPaths != null || serveJadxMcp;
+		boolean replay = taintPaths != null;
 		if (dynamic && replay) {
 			throw new IllegalArgumentException("--dynamic requires the Verifier workflow.");
 		}
 		if (androidJar != null && replay) {
 			throw new IllegalArgumentException("--android-jar requires the APK analysis workflow.");
 		}
-		return new Options(apkPath, androidJar, taintPaths, serveJadxMcp, dynamic);
+		return new Options(apkPath, androidJar, taintPaths, dynamic);
 	}
 
 	private static List<Path> selectApks(Path apk) throws IOException {
@@ -222,6 +202,6 @@ public final class Main {
 		return name != null && name.toString().toLowerCase(Locale.ROOT).endsWith(".apk");
 	}
 
-	private record Options(Path apkPath, Path androidJar, Path taintPaths, boolean serveJadxMcp, boolean dynamic) {
+	private record Options(Path apkPath, Path androidJar, Path taintPaths, boolean dynamic) {
 	}
 }

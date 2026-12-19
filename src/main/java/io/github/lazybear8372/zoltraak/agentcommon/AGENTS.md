@@ -1,12 +1,14 @@
 # Agent Common
 
-Verifier와 Auditor가 공유하는 LLM 요청, JADX MCP 서버, 실물 기기 지원을 제공한다.
+Verifier와 Auditor가 공유하는 LLM 요청, Java 조회 API, 실물 기기 지원을 제공한다.
 
-## JADX MCP
+## Java 조회 도구
 
-`Main`은 `mapping`에서 만든 `JadxOutput`을 `JadxMcpServer`에 전달한다. 서버는 Zoltraak과 같은 JVM에서 실행되며, `get_java_method` 요청을 받으면 원래 클래스명과 DEX 메서드 시그니처로 디컴파일된 Java 메서드의 선언과 본문을 조회해 반환한다.
+`ApkPipeline`은 `mapping`에서 만든 `JadxOutput`과 선택한 `android.jar`를 `JadxReviewTools`에 전달한다. 같은 APK를 검토하는 Verifier와 Auditor는 이 객체를 공유하며, 서버나 클라이언트 세션 없이 Java 메서드를 직접 호출한다.
 
-`JadxReviewTools`는 검토 요청마다 MCP 클라이언트 세션을 열어 이 도구를 호출한다.
+`get_java_method`는 원래 클래스명과 DEX 메서드 시그니처로 Java 메서드의 선언과 본문을 조회한다. `get_android_manifest`는 분석 대상 APK의 AndroidManifest.xml을 읽는다. `get_android_flag_constants`는 `android.jar`가 제공된 경우 SDK 클래스의 정수 상수를 조회한다.
+
+도구의 이름, 설명, JSON 인자 스키마는 `ReviewTools.Tool`로 정의하고, 결과와 오류는 `ReviewTools.Result`로 반환한다.
 
 ## 에이전트 설정과 실행
 

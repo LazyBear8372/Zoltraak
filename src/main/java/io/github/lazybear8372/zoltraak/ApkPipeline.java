@@ -1,7 +1,7 @@
 package io.github.lazybear8372.zoltraak;
 
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
-import io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer;
+import io.github.lazybear8372.zoltraak.agentcommon.JadxReviewTools;
 import io.github.lazybear8372.zoltraak.auditor.AuditWorkflow;
 import io.github.lazybear8372.zoltraak.auditor.AuditorAgent;
 import io.github.lazybear8372.zoltraak.auditor.FinalAuditReport;
@@ -59,8 +59,8 @@ final class ApkPipeline {
 		var mapping = progress.stage(Phase.MAPPING);
 		var verification = progress.stage(Phase.VERIFICATION);
 		try (var jadx = mapping.track(() -> JadxOutput.decompile(apk));
-				var server = verifiers.isEmpty() ? null : JadxMcpServer.start(jadx, androidJar);
 				var workers = verifiers.isEmpty() ? null : Executors.newFixedThreadPool(verifiers.size(), Thread.ofVirtual().factory())) {
+			var jadxTools = new JadxReviewTools(jadx, androidJar);
 			var reviews = workers == null ? null : new ExecutorCompletionService<Boolean>(workers);
 			int outstanding = 0;
 			boolean failed = false;
@@ -87,7 +87,7 @@ final class ApkPipeline {
 							String pathLabel = "Identifier " + current.identifierNumber() + " · path " + flowNumber;
 							Flow flow = slices.flows().get(index);
 							var task = verification.queue();
-							reviews.submit(() -> review(apk, output, flowNumber, pathLabel, type, flow, server, availableVerifiers,
+							reviews.submit(() -> review(apk, output, flowNumber, pathLabel, type, flow, jadxTools, availableVerifiers,
 								availableAuditors, task));
 							outstanding++;
 						}
@@ -110,7 +110,7 @@ final class ApkPipeline {
 		}
 	}
 
-	private boolean review(Path apk, Path output, int flowNumber, String pathLabel, String type, Flow flow, JadxMcpServer server,
+	private boolean review(Path apk, Path output, int flowNumber, String pathLabel, String type, Flow flow, JadxReviewTools jadxTools,
 			BlockingQueue<Ticket<VerifierAgent>> availableVerifiers, BlockingQueue<Ticket<AuditorAgent>> availableAuditors,
 			Work verification) throws IOException {
 		try (verification) {
@@ -121,7 +121,7 @@ final class ApkPipeline {
 			agent.start("Reviewing " + pathLabel);
 			verification.start();
 			try {
-				var session = verifier.openSession(server, devices);
+				var session = verifier.openSession(jadxTools, devices);
 				VerifierReport finding;
 				try (var handoff = progress.handoff(Phase.MAPPING.name(), agent.nodeId())) {
 					finding = verifier.review(output, flowNumber, type, flow, session);
@@ -135,7 +135,7 @@ final class ApkPipeline {
 					auditor = assigned.agent();
 					reportsFrom = assigned.progress().nodeId();
 					try {
-						audit = audit(assigned, server, pathLabel, type, flow, finding, agent,
+						audit = audit(assigned, jadxTools, pathLabel, type, flow, finding, agent,
 							(previous, feedback) -> verifier.revise(previous, feedback, type, flow, session));
 						finding = audit.report();
 					} finally {
@@ -167,7 +167,7 @@ final class ApkPipeline {
 		}
 	}
 
-	private AuditWorkflow.Result audit(Ticket<AuditorAgent> ticket, JadxMcpServer server, String pathLabel, String type, Flow flow,
+	private AuditWorkflow.Result audit(Ticket<AuditorAgent> ticket, JadxReviewTools jadxTools, String pathLabel, String type, Flow flow,
 			VerifierReport finding, Agent verifier, AuditWorkflow.Reviser revise) {
 		var auditor = ticket.agent();
 		var agent = ticket.progress();
@@ -175,7 +175,7 @@ final class ApkPipeline {
 		String auditTask = "Auditing " + pathLabel;
 		agent.start(auditTask);
 		try {
-			var auditSession = auditor.openSession(server, devices);
+			var auditSession = auditor.openSession(jadxTools, devices);
 			var result = AuditWorkflow.run(finding, report -> {
 				agent.update(auditTask);
 				try (var handoff = progress.handoff(verifier.nodeId(), agent.nodeId())) {

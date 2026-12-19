@@ -11,7 +11,6 @@ import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
 import io.github.lazybear8372.zoltraak.identifier.OpenRouterIdentifierClient;
 import java.io.IOException;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,19 +38,19 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 		return List.copyOf(agents);
 	}
 
-	public String request(String role, ReviewPrompt prompt, URI endpoint) throws IOException {
-		return request(role, prompt, endpoint, AndroidDevices.disabled());
+	public String request(String role, ReviewPrompt prompt, JadxReviewTools jadxTools) throws IOException {
+		return request(role, prompt, jadxTools, AndroidDevices.disabled());
 	}
 
-	public String request(String role, ReviewPrompt prompt, URI endpoint, AndroidDevices devices) throws IOException {
-		return openSession(role, endpoint, devices).request(prompt);
+	public String request(String role, ReviewPrompt prompt, JadxReviewTools jadxTools, AndroidDevices devices) throws IOException {
+		return openSession(role, jadxTools, devices).request(prompt);
 	}
 
-	public Session openSession(String role, URI endpoint, AndroidDevices devices) {
-		return new Session(role, endpoint, devices);
+	public Session openSession(String role, JadxReviewTools jadxTools, AndroidDevices devices) {
+		return new Session(role, jadxTools, devices);
 	}
 
-	private String request(String role, ReviewPrompt prompt, URI endpoint, AndroidDevices devices,
+	private String request(String role, ReviewPrompt prompt, JadxReviewTools jadxTools, AndroidDevices devices,
 			ReviewProviders.History history) throws IOException {
 		String section = role + ".agents";
 		if (apiKey.isBlank()) {
@@ -62,34 +61,32 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 				throw new RequestException(Kind.INVALID_CONFIGURATION, "The reasoningEffort in " + section + " is unsupported.");
 			}
 			var requestPrompt = prompt.withDeviceGuidance(devices);
-			return JadxReviewTools.run(endpoint, lookup -> {
-				var tools = new ReviewTools(lookup, devices, id);
-				return switch (client) {
-					case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort, history);
-					case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort, history);
-					case Gemini gemini -> ReviewProviders.gemini(requestPrompt, tools, gemini, model, reasoningEffort, history);
-					case OpenRouterIdentifierClient openRouter ->
-						ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), role, model, reasoningEffort, history);
-				};
-			});
+			var tools = new ReviewTools(jadxTools, devices, id);
+			return switch (client) {
+				case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort, history);
+				case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort, history);
+				case Gemini gemini -> ReviewProviders.gemini(requestPrompt, tools, gemini, model, reasoningEffort, history);
+				case OpenRouterIdentifierClient openRouter ->
+					ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), role, model, reasoningEffort, history);
+			};
 		}
 	}
 
 	public final class Session {
 		private final String role;
-		private final URI endpoint;
+		private final JadxReviewTools jadxTools;
 		private final AndroidDevices devices;
 		private final ReviewProviders.History history = new ReviewProviders.History();
 		private boolean hasReply;
 
-		private Session(String role, URI endpoint, AndroidDevices devices) {
+		private Session(String role, JadxReviewTools jadxTools, AndroidDevices devices) {
 			this.role = role;
-			this.endpoint = endpoint;
+			this.jadxTools = jadxTools;
 			this.devices = devices;
 		}
 
 		public String request(ReviewPrompt prompt) throws IOException {
-			String response = ReviewAgent.this.request(role, prompt, endpoint, devices, history);
+			String response = ReviewAgent.this.request(role, prompt, jadxTools, devices, history);
 			hasReply = true;
 			return response;
 		}

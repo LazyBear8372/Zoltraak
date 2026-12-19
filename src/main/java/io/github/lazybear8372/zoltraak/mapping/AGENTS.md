@@ -30,4 +30,4 @@ FlowDroid가 만든 TaintPath 객체 안에 있는 각 단계의 methodSignature
 
 매핑은 `TaintPaths`를 받아 슬라이스 보고서 `JavaMethodSlices.Report` 객체를 반환하고 `identifier-<설정 순번>.java-slices.json` 이름으로 로컬에 저장한다. Main.main()은 `JavaMethodSlices.Report` 객체에서 flow를 하나씩 꺼내 Verifier에게 전달한다.
 
-매핑에서 만든 `JadxOutput`는 `agentcommon`과 공유하여 `agentcommon`이 JADX MCP 서버를 생성하는데 사용된다.
+매핑에서 만든 `JadxOutput`는 `agentcommon`과 공유하여 `JadxReviewTools`가 Java 메서드 API를 직접 호출하는 데 사용된다.

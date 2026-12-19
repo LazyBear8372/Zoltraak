@@ -1,8 +1,7 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
-import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewTools.Tool;
 import java.io.IOException;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
@@ -29,14 +28,13 @@ final class AndroidFlagLookup {
 		this.androidJar = androidJar;
 	}
 
-	static Tool definition(ToolAnnotations annotations) {
+	static Tool definition() {
 		var schema = Map.<String, Object>of("type", "object", "properties", Map.of(
 			"className", Map.of("type", "string", "description", "Fully qualified class declaring the constants; use $ for nested classes."),
 			"value", Map.of("type", "string", "description", "Integer as decimal text or hexadecimal text with a 0x prefix.")),
 			"required", List.of("className", "value"), "additionalProperties", false);
-		return Tool.builder(FLAG_TOOL, schema)
-			.description("Look up exact and individual bit candidates among public integer constants declared in the selected Android SDK class.")
-			.annotations(annotations).build();
+		return new Tool(FLAG_TOOL,
+			"Look up exact and individual bit candidates among public integer constants declared in the selected Android SDK class.", schema);
 	}
 
 	String lookup(Map<String, Object> arguments) throws IOException {

@@ -1,7 +1,7 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewTools.Tool;
 import java.util.List;
 import java.util.Map;
 
@@ -15,7 +15,7 @@ public final class ReviewAdbToolTest {
 		var lookup = new ReviewTools.Lookup() {
 			@Override
 			public List<Tool> definitions() {
-				return List.of(Tool.builder("get_java_method", Map.of("type", "object")).description("Read a method.").build());
+				return List.of(new Tool("get_java_method", "Read a method.", Map.of("type", "object")));
 			}
 
 			@Override
