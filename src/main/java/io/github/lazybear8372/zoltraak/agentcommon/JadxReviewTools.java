@@ -1,5 +1,6 @@
 package io.github.lazybear8372.zoltraak.agentcommon;
 
+import static io.github.lazybear8372.zoltraak.agentcommon.AndroidFlagLookup.FLAG_TOOL;
 import static io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer.MANIFEST_TOOL;
 import static io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer.METHOD_TOOL;
 
@@ -30,7 +31,7 @@ final class JadxReviewTools {
 		try (var mcp = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(30)).build()) {
 			mcp.initialize();
 			var tools = mcp.listTools().tools().stream()
-				.filter(tool -> METHOD_TOOL.equals(tool.name()) || MANIFEST_TOOL.equals(tool.name()))
+				.filter(tool -> METHOD_TOOL.equals(tool.name()) || MANIFEST_TOOL.equals(tool.name()) || FLAG_TOOL.equals(tool.name()))
 				.toList();
 			if (tools.stream().noneMatch(tool -> METHOD_TOOL.equals(tool.name()))) {
 				throw new RequestException(Kind.JADX_MCP_ERROR, "JADX MCP does not provide " + METHOD_TOOL + ".");
@@ -60,6 +61,14 @@ final class JadxReviewTools {
 			}
 			if (arguments == null || !arguments.isObject()) {
 				return new ReviewTools.Result("Supply the lookup arguments as a JSON object.", true);
+			}
+			if (FLAG_TOOL.equals(name)) {
+				String className = arguments.path("className").textValue();
+				String value = arguments.path("value").textValue();
+				if (className == null || value == null || arguments.size() != 2) {
+					return new ReviewTools.Result("Supply className and value as strings.", true);
+				}
+				return call(name, Map.of("className", className, "value", value));
 			}
 			String className = arguments.path("originalClassName").textValue();
 			String signature = arguments.path("signature").textValue();

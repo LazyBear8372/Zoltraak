@@ -45,21 +45,21 @@ final class ApkPipeline {
 		this.progress = progress;
 	}
 
-	boolean run(Path apk, Path output, FlowDroidAnalysis flowDroid, ApkCandidates candidates,
+	boolean run(Path apk, Path output, Path androidJar, ApkCandidates candidates,
 			List<SourceSinkIdentifier> identifiers) throws IOException {
-		try (var analysis = new Analysis(apk, output, flowDroid, candidates, identifiers)) {
+		try (var analysis = new Analysis(apk, output, new FlowDroidAnalysis(androidJar), candidates, identifiers)) {
 			var first = analysis.next();
-			return first != null && mapAndReview(apk, first, analysis);
+			return first != null && mapAndReview(apk, androidJar, first, analysis);
 		}
 	}
 
-	private boolean mapAndReview(Path apk, AnalysisResult first, Analysis analysis) throws IOException {
+	private boolean mapAndReview(Path apk, Path androidJar, AnalysisResult first, Analysis analysis) throws IOException {
 		var availableVerifiers = tickets(verifiers, progress.agents(Role.VERIFIER));
 		var availableAuditors = tickets(auditors, progress.agents(Role.AUDITOR));
 		var mapping = progress.stage(Phase.MAPPING);
 		var verification = progress.stage(Phase.VERIFICATION);
 		try (var jadx = mapping.track(() -> JadxOutput.decompile(apk));
-				var server = verifiers.isEmpty() ? null : JadxMcpServer.start(jadx);
+				var server = verifiers.isEmpty() ? null : JadxMcpServer.start(jadx, androidJar);
 				var workers = verifiers.isEmpty() ? null : Executors.newFixedThreadPool(verifiers.size(), Thread.ofVirtual().factory())) {
 			var reviews = workers == null ? null : new ExecutorCompletionService<Boolean>(workers);
 			int outstanding = 0;

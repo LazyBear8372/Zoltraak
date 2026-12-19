@@ -6,7 +6,6 @@ import io.github.lazybear8372.zoltraak.auditor.AuditorAgent;
 import io.github.lazybear8372.zoltraak.dashboard.PipelineDashboard;
 import io.github.lazybear8372.zoltraak.dashboard.PipelineProgress;
 import io.github.lazybear8372.zoltraak.dashboard.PipelineProgress.Phase;
-import io.github.lazybear8372.zoltraak.flowdroid.FlowDroidAnalysis;
 import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidateExtractor;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifier;
@@ -118,7 +117,7 @@ public final class Main {
 				Path apkOutput = runDirectory.resolve(apk.getFileName());
 				System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
 					apk, candidates.externalCalls().size(), candidates.callbacks().size());
-				boolean apkFailed = pipeline.run(apk, apkOutput, new FlowDroidAnalysis(jar), candidates, identifiers);
+				boolean apkFailed = pipeline.run(apk, apkOutput, jar, candidates, identifiers);
 				progress.finishApk(apkFailed);
 				reviewFailed |= apkFailed;
 			}

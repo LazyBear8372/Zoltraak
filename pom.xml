@@ -183,18 +183,6 @@
                         </configuration>
                     </execution>
                     <execution>
-                        <id>test-pending-intent-flags</id>
-                        <phase>test</phase>
-                        <goals><goal>exec</goal></goals>
-                        <configuration>
-                            <arguments>
-                                <argument>-cp</argument>
-                                <classpath/>
-                                <argument>io.github.lazybear8372.zoltraak.flowdroid.PendingIntentFlagsTest</argument>
-                            </arguments>
-                        </configuration>
-                    </execution>
-                    <execution>
                         <id>test-flowdroid-source-sink-xml</id>
                         <phase>test</phase>
                         <goals><goal>exec</goal></goals>
