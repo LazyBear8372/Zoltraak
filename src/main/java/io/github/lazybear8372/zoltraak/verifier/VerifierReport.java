@@ -20,17 +20,30 @@ public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Rev
 	private static final Set<String> LIMITATION_FIELDS = Set.of("slicePosition", "reason");
 
 	static VerifierReport collect(FlowRef flow, AgentRef verifier, int sliceCount, ReviewRequest request) {
+		return collect(flow, verifier, sliceCount, request, null);
+	}
+
+	static VerifierReport collect(FlowRef flow, AgentRef verifier, int sliceCount, ReviewRequest request, ReviewRequest retry) {
 		String response;
 		try {
 			response = request.run();
 		} catch (IOException | RuntimeException failure) {
 			return new VerifierReport(flow, verifier, Status.FAILED, null, RequestFailureDiagnostics.describe(failure));
 		}
-		try {
-			return new VerifierReport(flow, verifier, Status.COMPLETED, parseReview(response, sliceCount), null);
-		} catch (InvalidReview failure) {
-			return new VerifierReport(flow, verifier, Status.FAILED, null,
-				new Failure(FailureType.INVALID_RESPONSE, failure.getMessage(), failure.field, response));
+		for (int attempt = 0;; attempt++) {
+			try {
+				return new VerifierReport(flow, verifier, Status.COMPLETED, parseReview(response, sliceCount), null);
+			} catch (InvalidReview failure) {
+				if (retry == null || attempt == io.github.lazybear8372.zoltraak.agentcommon.JsonFormatRetry.MAX_RETRIES) {
+					return new VerifierReport(flow, verifier, Status.FAILED, null,
+						new Failure(FailureType.INVALID_RESPONSE, failure.getMessage(), failure.field, response));
+				}
+				try {
+					response = retry.run();
+				} catch (IOException | RuntimeException requestFailure) {
+					return new VerifierReport(flow, verifier, Status.FAILED, null, RequestFailureDiagnostics.describe(requestFailure));
+				}
+			}
 		}
 	}
 

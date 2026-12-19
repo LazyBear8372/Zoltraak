@@ -2,6 +2,7 @@ package io.github.lazybear8372.zoltraak.verifier;
 
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
 import io.github.lazybear8372.zoltraak.agentcommon.JadxReviewTools;
+import io.github.lazybear8372.zoltraak.agentcommon.JsonFormatRetry;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewPrompt;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
@@ -41,7 +42,8 @@ public record VerifierAgent(String id, String provider, String model, String rea
 		var reference = new VerifierReport.FlowRef(slicesFile.getFileName().toString(), flowNumber);
 		var agent = new VerifierReport.AgentRef(id, provider, model);
 		return VerifierReport.collect(reference, agent, flow.slices().size(), () ->
-			session.request(prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow))));
+			session.request(prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow))), () ->
+			session.request(JsonFormatRetry.prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow).systemPrompt())));
 	}
 
 	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxReviewTools jadxTools) {
@@ -62,7 +64,7 @@ public record VerifierAgent(String id, String provider, String model, String rea
 			var revision = VerifierPrompt.revision(vulnerabilityType, additionalPrompt, flow, previous.context(), feedback);
 			var continuation = new ReviewPrompt(revision.systemPrompt(), List.of(revision.userMessages().getLast()));
 			return session.followUp(prompt(revision), continuation);
-		});
+		}, () -> session.request(JsonFormatRetry.prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow).systemPrompt())));
 	}
 
 	public String verify(String vulnerabilityType, Flow flow, JadxReviewTools jadxTools) throws IOException {

@@ -2,6 +2,7 @@ package io.github.lazybear8372.zoltraak.auditor;
 
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
 import io.github.lazybear8372.zoltraak.agentcommon.JadxReviewTools;
+import io.github.lazybear8372.zoltraak.agentcommon.JsonFormatRetry;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewPrompt;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
@@ -32,12 +33,26 @@ public record AuditorAgent(ReviewAgent agent) {
 			throws IOException {
 		var prompt = AuditorPrompt.create(vulnerabilityType, agent.additionalPrompt(), flow, report);
 		var continuation = new ReviewPrompt(prompt.systemPrompt(), List.of(prompt.userMessages().getLast()));
-		String response = session.followUp(prompt, continuation);
-		try {
-			return AuditDecision.parse(response, flow.slices().size());
-		} catch (AuditDecision.InvalidAudit failure) {
-			throw new AuditDecision.InvalidAudit(failure.getMessage(), response);
+		return parseWithRetry(session.followUp(prompt, continuation), flow.slices().size(),
+			() -> session.request(JsonFormatRetry.prompt(prompt.systemPrompt())));
+	}
+
+	static AuditDecision parseWithRetry(String response, int sliceCount, RetryRequest retry) throws IOException {
+		for (int attempt = 0;; attempt++) {
+			try {
+				return AuditDecision.parse(response, sliceCount);
+			} catch (AuditDecision.InvalidAudit failure) {
+				if (attempt == JsonFormatRetry.MAX_RETRIES) {
+					throw new AuditDecision.InvalidAudit(failure.getMessage(), response);
+				}
+				response = retry.run();
+			}
 		}
+	}
+
+	@FunctionalInterface
+	interface RetryRequest {
+		String run() throws IOException;
 	}
 
 	@Override
