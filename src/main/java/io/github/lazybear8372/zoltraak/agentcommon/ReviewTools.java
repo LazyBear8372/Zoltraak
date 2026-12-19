@@ -3,7 +3,6 @@ package io.github.lazybear8372.zoltraak.agentcommon;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,9 +38,7 @@ final class ReviewTools {
 		var schema = Map.<String, Object>of("type", "object",
 			"properties", Map.of("deviceId", Map.of("type", "string", "enum", ids)),
 			"required", List.of("deviceId"), "additionalProperties", false);
-		return Tool.builder(DEVICE_TOOL, schema)
-			.description("Read Android version, API level, and supported ABIs from a connected physical device.")
-			.build();
+		return new Tool(DEVICE_TOOL, "Read Android version, API level, and supported ABIs from a connected physical device.", schema);
 	}
 
 	private static Tool adbTool(List<String> ids) {
@@ -49,9 +46,8 @@ final class ReviewTools {
 			"properties", Map.of("deviceId", Map.of("type", "string", "enum", ids),
 				"arguments", Map.of("type", "array", "items", Map.of("type", "string"))),
 			"required", List.of("deviceId", "arguments"), "additionalProperties", false);
-		return Tool.builder(ADB_TOOL, schema)
-			.description("Run any ADB subcommand on a selected physical Android device. Pass ADB arguments as separate strings.")
-			.build();
+		return new Tool(ADB_TOOL,
+			"Run any ADB subcommand on a selected physical Android device. Pass ADB arguments as separate strings.", schema);
 	}
 
 	List<Tool> definitions() {
@@ -109,6 +105,9 @@ final class ReviewTools {
 		List<Tool> definitions();
 
 		Result lookup(String name, JsonNode arguments);
+	}
+
+	record Tool(String name, String description, Map<String, Object> inputSchema) {
 	}
 
 	record Result(String text, boolean error) {

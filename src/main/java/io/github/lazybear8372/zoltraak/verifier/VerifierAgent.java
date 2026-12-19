@@ -1,7 +1,7 @@
 package io.github.lazybear8372.zoltraak.verifier;
 
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
-import io.github.lazybear8372.zoltraak.agentcommon.JadxMcpServer;
+import io.github.lazybear8372.zoltraak.agentcommon.JadxReviewTools;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewAgent;
 import io.github.lazybear8372.zoltraak.agentcommon.ReviewPrompt;
 import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
@@ -23,18 +23,18 @@ public record VerifierAgent(String id, String provider, String model, String rea
 			.toList();
 	}
 
-	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, JadxMcpServer server) {
-		return review(slicesFile, flowNumber, vulnerabilityType, flow, server, AndroidDevices.disabled());
+	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, JadxReviewTools jadxTools) {
+		return review(slicesFile, flowNumber, vulnerabilityType, flow, jadxTools, AndroidDevices.disabled());
 	}
 
-	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, JadxMcpServer server,
+	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, JadxReviewTools jadxTools,
 		AndroidDevices devices) {
-		return review(slicesFile, flowNumber, vulnerabilityType, flow, openSession(server, devices));
+		return review(slicesFile, flowNumber, vulnerabilityType, flow, openSession(jadxTools, devices));
 	}
 
-	public ReviewAgent.Session openSession(JadxMcpServer server, AndroidDevices devices) {
+	public ReviewAgent.Session openSession(JadxReviewTools jadxTools, AndroidDevices devices) {
 		return new ReviewAgent(id, provider, model, reasoningEffort, additionalPrompt, apiKey)
-			.openSession("verifier", server.endpoint(), devices);
+			.openSession("verifier", jadxTools, devices);
 	}
 
 	public VerifierReport review(Path slicesFile, int flowNumber, String vulnerabilityType, Flow flow, ReviewAgent.Session session) {
@@ -44,13 +44,13 @@ public record VerifierAgent(String id, String provider, String model, String rea
 			session.request(prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow))));
 	}
 
-	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxMcpServer server) {
-		return revise(previous, feedback, vulnerabilityType, flow, server, AndroidDevices.disabled());
+	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxReviewTools jadxTools) {
+		return revise(previous, feedback, vulnerabilityType, flow, jadxTools, AndroidDevices.disabled());
 	}
 
-	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxMcpServer server,
+	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow, JadxReviewTools jadxTools,
 		AndroidDevices devices) {
-		return revise(previous, feedback, vulnerabilityType, flow, openSession(server, devices));
+		return revise(previous, feedback, vulnerabilityType, flow, openSession(jadxTools, devices));
 	}
 
 	public VerifierReport revise(VerifierReport previous, String feedback, String vulnerabilityType, Flow flow,
@@ -65,8 +65,8 @@ public record VerifierAgent(String id, String provider, String model, String rea
 		});
 	}
 
-	public String verify(String vulnerabilityType, Flow flow, JadxMcpServer server) throws IOException {
-		return openSession(server, AndroidDevices.disabled()).request(prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow)));
+	public String verify(String vulnerabilityType, Flow flow, JadxReviewTools jadxTools) throws IOException {
+		return openSession(jadxTools, AndroidDevices.disabled()).request(prompt(VerifierPrompt.create(vulnerabilityType, additionalPrompt, flow)));
 	}
 
 	private static ReviewPrompt prompt(VerifierPrompt prompt) {

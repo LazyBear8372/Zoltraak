@@ -8,7 +8,11 @@ Verifier가 taint path에 대해 취약점이 맞느지 검증한 보고서를 A
 
 ## tool
 
-`get_java_method`: JADX를 이용해서 Java로 디컴파일된 관련 메서드, 분기 조건, 입력값 검증 로직 등을 확인하는 MCP 서버를 사용한다.
+`get_java_method`: JADX를 이용해서 Java로 디컴파일된 관련 메서드, 분기 조건, 입력값 검증 로직 등을 확인한다. `JadxReviewTools`가 Java 메서드 API를 직접 호출한다.
+
+`get_android_manifest`: 분석 대상 APK의 AndroidManifest.xml 조회.
+
+`get_android_flag_constants`: 선택한 `android.jar`에 선언된 정수 상수 조회.
 
 `get_android_device_environment`:  `--dynamic` 옵션이 주어진 경우 사용 가능. 실물 기기의 Android 버전, API 레벨, 지원 ABI 조회.
 

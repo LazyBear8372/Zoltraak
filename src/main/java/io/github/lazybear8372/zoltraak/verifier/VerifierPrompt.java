@@ -20,7 +20,7 @@ public record VerifierPrompt(String systemPrompt, List<String> userMessages) {
 		When you encounter a numeric flag constant, use get_android_flag_constants to verify its name in android.jar.
 		Pass its declaring class and numeric value as text. Use the API context to choose among returned candidates.
 
-		Use the JADX MCP tool get_java_method whenever you need a Java method body.
+		Use the Java method lookup tool get_java_method whenever you need a Java method body.
 		For mapped slices, pass slice.javaMethod.originalClassName as originalClassName and slice.javaMethod.signature as signature.
 		Use the complete signature, including the DEX descriptor.
 			Use get_android_manifest to check SDK versions, permissions, and component declarations when relevant.

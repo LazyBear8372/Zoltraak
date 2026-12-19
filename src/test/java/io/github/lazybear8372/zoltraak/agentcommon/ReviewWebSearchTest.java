@@ -11,7 +11,7 @@ import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.OpenAi;
 import io.github.lazybear8372.zoltraak.openrouter.OpenRouterChatClient;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewTools.Tool;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -28,7 +28,7 @@ public final class ReviewWebSearchTest {
 	private static final ReviewTools TOOLS = new ReviewTools(new ReviewTools.Lookup() {
 		@Override
 		public List<Tool> definitions() {
-			return List.of(Tool.builder("get_java_method", Map.of("type", "object")).description("Read a method.").build());
+			return List.of(new Tool("get_java_method", "Read a method.", Map.of("type", "object")));
 		}
 
 		@Override

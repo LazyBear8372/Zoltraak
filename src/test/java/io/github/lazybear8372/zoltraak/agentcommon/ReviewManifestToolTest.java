@@ -20,7 +20,7 @@ import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore;
 import com.android.tools.smali.dexlib2.writer.pool.DexPool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.lazybear8372.zoltraak.mapping.JadxOutput;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
+import io.github.lazybear8372.zoltraak.agentcommon.ReviewTools.Tool;
 import java.io.IOException;
 import java.io.StringReader;
 import java.lang.classfile.ClassFile;
@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
@@ -57,27 +58,62 @@ public final class ReviewManifestToolTest {
 				writeConstants(jar, "android.app.PendingIntent", Map.of("FLAG_UPDATE_CURRENT", 134217728));
 				writeConstants(jar, "demo.OtherFlags$Nested", Map.of("FIRST", 2, "SECOND", 4, "HIGH", Long.MIN_VALUE));
 			}
-			try (var jadx = JadxOutput.decompile(apk); var server = JadxMcpServer.start(jadx, args.length == 0 ? sdk : Path.of(args[0]))) {
-				String xml = JadxReviewTools.run(server.endpoint(), lookup -> {
-					var tools = new ReviewTools(lookup, AndroidDevices.disabled());
-					var names = tools.definitions().stream().map(Tool::name).toList();
-					check(names.containsAll(List.of("get_java_method", "get_android_manifest", FLAG_TOOL)), "A review tool was not exposed.");
-					var manifest = tools.call("get_android_manifest", "{}");
-					check(!manifest.error(), "Manifest lookup failed: " + manifest.text());
-					check(tools.call("get_android_manifest", "{\"path\":\"other.apk\"}").error(),
-						"Manifest lookup accepted an argument.");
-					var method = tools.call("get_java_method", "{\"originalClassName\":\"demo.App\",\"signature\":\"review()V\"}");
-					check(!method.error() && method.text().contains("review("), "Java method lookup failed: " + method.text());
-					verifyFlags(tools, args.length == 0);
-					return manifest.text();
-				});
-				checkXml(xml);
+			try (var jadx = JadxOutput.decompile(apk)) {
+				var lookup = new JadxReviewTools(jadx, args.length == 0 ? sdk : Path.of(args[0]));
+				var tools = new ReviewTools(lookup, AndroidDevices.disabled());
+				var names = tools.definitions().stream().map(Tool::name).toList();
+				check(names.containsAll(List.of("get_java_method", "get_android_manifest", FLAG_TOOL)), "A review tool was not exposed.");
+				var manifest = tools.call("get_android_manifest", "{}");
+				check(!manifest.error(), "Manifest lookup failed: " + manifest.text());
+				check(tools.call("get_android_manifest", "{\"path\":\"other.apk\"}").error(),
+					"Manifest lookup accepted an argument.");
+				var method = tools.call("get_java_method", "{\"originalClassName\":\"demo.App\",\"signature\":\"review()V\"}");
+				check(!method.error() && method.text().contains("review("), "Java method lookup failed: " + method.text());
+				verifyFlags(tools, args.length == 0);
+				verifyLookups(jadx, tools);
+				checkXml(manifest.text());
 			}
 		} finally {
 			Files.deleteIfExists(apk);
 			Files.deleteIfExists(sdk);
 		}
 		System.out.println("ReviewManifestToolTest passed");
+	}
+
+	private static void verifyLookups(JadxOutput jadx, ReviewTools tools) throws Exception {
+		var withoutSdk = new ReviewTools(new JadxReviewTools(jadx), AndroidDevices.disabled());
+		check(withoutSdk.definitions().stream().map(Tool::name).toList()
+			.equals(List.of("get_java_method", "get_android_manifest")), "SDK tool was exposed without android.jar.");
+		check(withoutSdk.call(FLAG_TOOL, "{}").error(), "SDK lookup was available without android.jar.");
+		check(tools.call("unknown_tool", "{}").error(), "Unknown tool was accepted.");
+		for (String arguments : List.of("null", "[]", "{}", "{", "{\"originalClassName\":42,\"signature\":\"review()V\"}",
+			"{\"originalClassName\":\"demo.App\",\"signature\":\" \"}",
+			"{\"originalClassName\":\"demo.App\",\"signature\":\"review()V\",\"extra\":true}")) {
+			check(tools.call("get_java_method", arguments).error(), "Method lookup accepted invalid arguments: " + arguments);
+		}
+		var missing = tools.call("get_java_method", "{\"originalClassName\":\"demo.Missing\",\"signature\":\"review()V\"}");
+		check(missing.error() && missing.text().contains("NOT_FOUND"), "Missing method status was lost.");
+		for (String arguments : List.of("[]", "42", "{\"extra\":true}")) {
+			check(tools.call("get_android_manifest", arguments).error(), "Manifest lookup accepted arguments: " + arguments);
+		}
+		check(!tools.call("get_android_manifest", "null").error(), "Manifest lookup rejected null arguments.");
+		for (String arguments : List.of("[]", "{}", "{\"className\":\"android.app.PendingIntent\",\"value\":2}",
+			"{\"className\":\"android.app.PendingIntent\",\"value\":\"2\",\"extra\":true}")) {
+			check(tools.call(FLAG_TOOL, arguments).error(), "Flag lookup accepted invalid arguments: " + arguments);
+		}
+		var unreadableSdk = new ReviewTools(new JadxReviewTools(jadx, jadx.apk().getParent()), AndroidDevices.disabled());
+		var unreadable = unreadableSdk.call(FLAG_TOOL, "{\"className\":\"android.app.PendingIntent\",\"value\":\"2\"}");
+		check(unreadable.error() && unreadable.text().contains("Could not read constants"), "SDK read failure was lost.");
+		try (var workers = Executors.newFixedThreadPool(4)) {
+			var calls = List.of(
+				workers.submit(() -> tools.call("get_java_method", "{\"originalClassName\":\"demo.App\",\"signature\":\"review()V\"}")),
+				workers.submit(() -> tools.call("get_android_manifest", "{}")),
+				workers.submit(() -> tools.call(FLAG_TOOL, "{\"className\":\"android.app.PendingIntent\",\"value\":\"134217728\"}")));
+			for (var call : calls) {
+				var result = call.get();
+				check(!result.error(), "Concurrent lookup failed: " + result.text());
+			}
+		}
 	}
 
 	private static void verifyFlags(ReviewTools tools, boolean fixture) throws IOException {
