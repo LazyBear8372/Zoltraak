@@ -77,7 +77,7 @@ public final class FinalAuditReport {
 				}
 			}
 		} else {
-			bullet(output, "Audit error", result.auditError());
+			bullet(output, "Audit error", result.diagnostic().type().name());
 		}
 		return output.toString();
 	}

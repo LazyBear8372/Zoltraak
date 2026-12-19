@@ -32,7 +32,12 @@ public record AuditorAgent(ReviewAgent agent) {
 			throws IOException {
 		var prompt = AuditorPrompt.create(vulnerabilityType, agent.additionalPrompt(), flow, report);
 		var continuation = new ReviewPrompt(prompt.systemPrompt(), List.of(prompt.userMessages().getLast()));
-		return AuditDecision.parse(session.followUp(prompt, continuation), flow.slices().size());
+		String response = session.followUp(prompt, continuation);
+		try {
+			return AuditDecision.parse(response, flow.slices().size());
+		} catch (AuditDecision.InvalidAudit failure) {
+			throw new AuditDecision.InvalidAudit(failure.getMessage(), response);
+		}
 	}
 
 	@Override

@@ -5,6 +5,14 @@ import java.io.IOException;
 public final class RequestException extends IOException {
 	private final Kind kind;
 	private final Integer httpStatus;
+	private java.util.Map<String, String> details = java.util.Map.of();
+
+	public RequestException(int httpStatus, String message, java.util.Map<String, String> details) {
+		this(httpStatus, message);
+		this.details = java.util.Map.copyOf(details);
+	}
+
+	public java.util.Map<String, String> details() { return details; }
 
 	public RequestException(int httpStatus, String message) {
 		this(Kind.HTTP_STATUS, message, httpStatus, null);

@@ -26,7 +26,8 @@ public final class RequestFailureDiagnostics {
 	public static Failure describe(String role, Throwable failure) {
 		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
 			Failure diagnostic = switch (cause) {
-				case RequestException request -> requestFailure(request.kind(), request.getMessage(), request.httpStatus());
+				case RequestException request -> new Failure(FailureType.REQUEST_FAILED, request.getMessage(), null, null,
+					request.kind(), request.httpStatus(), request.details().isEmpty() ? null : request.details());
 				case OpenAIServiceException openAi -> httpFailure(openAi.statusCode());
 				case AnthropicServiceException claude -> httpFailure(claude.statusCode());
 				case ApiException gemini -> httpFailure(gemini.code());
@@ -60,6 +61,6 @@ public final class RequestFailureDiagnostics {
 	}
 
 	private static Failure requestFailure(Kind kind, String message, Integer httpStatus) {
-		return new Failure(FailureType.REQUEST_FAILED, message, null, null, kind, httpStatus);
+		return new Failure(FailureType.REQUEST_FAILED, message, null, null, kind, httpStatus, null);
 	}
 }

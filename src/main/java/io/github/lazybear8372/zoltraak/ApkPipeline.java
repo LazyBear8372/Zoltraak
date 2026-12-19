@@ -126,6 +126,8 @@ final class ApkPipeline {
 				try (var handoff = progress.handoff(Phase.MAPPING.name(), agent.nodeId())) {
 					finding = verifier.review(output, flowNumber, type, flow, session);
 				}
+				var verifierAttempts = new java.util.ArrayList<VerifierReport>();
+				verifierAttempts.add(finding);
 				AuditWorkflow.Result audit = null;
 				AuditorAgent auditor = null;
 				String reportsFrom = agent.nodeId();
@@ -136,7 +138,11 @@ final class ApkPipeline {
 					reportsFrom = assigned.progress().nodeId();
 					try {
 						audit = audit(assigned, jadxTools, pathLabel, type, flow, finding, agent,
-							(previous, feedback) -> verifier.revise(previous, feedback, type, flow, session));
+							(previous, feedback) -> {
+								var revised = verifier.revise(previous, feedback, type, flow, session);
+								verifierAttempts.add(revised);
+								return revised;
+							});
 						finding = audit.report();
 					} finally {
 						availableAuditors.add(assigned);
@@ -148,6 +154,11 @@ final class ApkPipeline {
 				try (var reports = progress.stage(Phase.AUDIT_REPORTS).queue();
 						var handoff = progress.handoff(reportsFrom, Phase.AUDIT_REPORTS.name())) {
 					reports.start();
+					String prefix = output.getFileName().toString().replace(JavaMethodSlices.JAVA_SLICES_SUFFIX, "");
+					for (Path diagnostic : writeVerifierErrors(output, flowNumber, verifier.id() + " (" + verifier + ")",
+							verifierAttempts)) {
+						progress.recordArtifact(Phase.VERIFICATION, diagnostic);
+					}
 					Path saved = finding.writeBeside(output);
 					progress.recordArtifact(Phase.VERIFICATION, saved);
 					System.out.printf("[%s, %s] Verifier %s (%s) %s: %s%n", apk, type, verifier.id(), verifier, finding.status(), saved);
@@ -157,6 +168,11 @@ final class ApkPipeline {
 						System.out.printf("[%s, %s] Auditor %s %s: %s%n", apk, type, auditor, audit.outcome(), markdown);
 					}
 					boolean auditFailed = audit != null && audit.outcome() == AuditWorkflow.Outcome.AUDIT_FAILED;
+					if (auditFailed) {
+						Path diagnostic = output.resolveSibling(prefix + "auditor-" + flowNumber + ".error.json");
+						JsonReports.write(diagnostic, new ErrorReport("auditor", auditor.toString(), java.time.Instant.now().toString(), null, audit.diagnostic()));
+						progress.recordArtifact(Phase.AUDIT_REPORTS, diagnostic);
+					}
 					reports.finish(false);
 					return !verified || auditFailed;
 				}
@@ -195,6 +211,39 @@ final class ApkPipeline {
 		} finally {
 			agent.finish(successful, successful ? "Audit complete" : "Audit failed");
 		}
+	}
+
+	private record ErrorReport(String stage, String agent, String timestamp, Integer batch,
+			VerifierReport.Failure error) { }
+
+	static List<Path> writeVerifierErrors(Path slices, int flowNumber, String agent, List<VerifierReport> attempts)
+			throws IOException {
+		var paths = new java.util.ArrayList<Path>();
+		String prefix = slices.getFileName().toString().replace(JavaMethodSlices.JAVA_SLICES_SUFFIX, "");
+		for (int attempt = 0; attempt < attempts.size(); attempt++) {
+			var failure = attempts.get(attempt).error();
+			if (failure == null) continue;
+			String revision = attempt == 0 ? "" : ".revision-" + attempt;
+			Path diagnostic = slices.resolveSibling(prefix + "verifier-" + flowNumber + revision + ".error.json");
+			JsonReports.write(diagnostic, new ErrorReport("verifier", agent, java.time.Instant.now().toString(), null, failure));
+			paths.add(diagnostic);
+		}
+		return List.copyOf(paths);
+	}
+
+	private static void writeIdentifierError(Path output, int number, String model, Throwable failure) throws IOException {
+		java.nio.file.Files.createDirectories(output);
+		var detail = io.github.lazybear8372.zoltraak.verifier.RequestFailureDiagnostics.describe("Identifier", failure);
+		Integer batch = null;
+		if (failure instanceof SourceSinkIdentifier.BatchFailure batchFailure) {
+			batch = batchFailure.batch();
+			if (batchFailure.rawResponse() != null) {
+				detail = new VerifierReport.Failure(VerifierReport.FailureType.INVALID_RESPONSE,
+					batchFailure.getCause().getMessage(), null, batchFailure.rawResponse());
+			}
+		}
+		JsonReports.write(output.resolve("identifier-" + number + ".error.json"),
+			new ErrorReport("identifier", model, java.time.Instant.now().toString(), batch, detail));
 	}
 
 	private static <T> BlockingQueue<Ticket<T>> tickets(List<T> agents, List<Agent> progress) {
@@ -256,10 +305,12 @@ final class ApkPipeline {
 		private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
 		private final ExecutorCompletionService<Classification> completed = new ExecutorCompletionService<>(workers);
 		private int remaining;
+		private final List<SourceSinkIdentifier> identifiers;
 
 		private Analysis(Path apk, Path output, FlowDroidAnalysis flowDroid, ApkCandidates candidates,
 				List<SourceSinkIdentifier> identifiers) {
 			this.apk = apk;
+			this.identifiers = identifiers;
 			this.output = output;
 			this.flowDroid = flowDroid;
 			remaining = identifiers.size();
@@ -276,7 +327,13 @@ final class ApkPipeline {
 						agent.start("Classifying candidates");
 						boolean successful = false;
 						try (var handoff = progress.handoff(Phase.PREPARATION.name(), agent.nodeId())) {
-							var batches = identifier.classify(candidates);
+							List<BatchResponse> batches;
+							try {
+								batches = identifier.classify(candidates);
+							} catch (IOException | RuntimeException failure) {
+								writeIdentifierError(output, number, identifier.model(), failure);
+								throw failure;
+							}
 							successful = true;
 							task.finish(false);
 							return new Classification(agent, number, identifier.vulnerabilityType(), batches);
@@ -296,7 +353,13 @@ final class ApkPipeline {
 				String name = "identifier-" + classification.number();
 				String type = classification.type();
 				Path xml = output.resolve(name + ".xml");
-				var definitions = FlowDroidSourceSinkXml.export(xml, classification.batches());
+				java.util.Optional<soot.jimple.infoflow.sourcesSinks.definitions.ISourceSinkDefinitionProvider> definitions;
+				try {
+					definitions = FlowDroidSourceSinkXml.export(xml, classification.batches());
+				} catch (SourceSinkIdentifier.BatchFailure failure) {
+					writeIdentifierError(output, classification.number(), identifiers.get(classification.number() - 1).model(), failure);
+					throw failure;
+				}
 				definitions.ifPresent(ignored -> progress.recordArtifact(Phase.IDENTIFICATION, xml));
 				for (var batch : classification.batches()) {
 					System.out.printf("[%s, %s] %s%n", apk, type, batch.text());

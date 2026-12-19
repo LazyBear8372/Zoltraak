@@ -68,9 +68,34 @@ public final class OpenRouterChatClient implements AutoCloseable {
 			throw new RequestException(Kind.CONNECTION_FAILED, "Could not reach OpenRouter.", failure);
 		}
 		if (response.statusCode() != 200) {
-			throw new RequestException(response.statusCode(), "OpenRouter returned HTTP " + response.statusCode() + ".");
+			throw new RequestException(response.statusCode(), "OpenRouter returned HTTP " + response.statusCode() + ".", errorDetails(response));
 		}
 		return firstChoice(response.body());
+	}
+
+	java.util.Map<String, String> errorDetails(HttpResponse<String> response) {
+		var details = new java.util.LinkedHashMap<String, String>();
+		response.headers().firstValue("Retry-After").ifPresent(v -> details.put("retryAfter", v));
+		response.headers().firstValue("X-Generation-Id").ifPresent(v -> details.put("generationId", v));
+		response.headers().firstValue("X-RateLimit-Reset").ifPresent(v -> details.put("rateLimitReset", v));
+		try {
+			var error = JSON.readTree(response.body()).path("error");
+			for (String field : java.util.List.of("code", "message")) {
+				if (error.path(field).isValueNode()) details.put(field, safeDetail(error.path(field).asText()));
+			}
+			for (String field : java.util.List.of("limit_source", "provider_name", "retry_after_seconds", "reason", "raw")) {
+				var value = error.path("metadata").path(field);
+				if (value.isValueNode()) details.put(field, safeDetail(value.asText()));
+			}
+		} catch (Exception ignored) {
+			details.put("body", safeDetail(response.body()));
+		}
+		return details;
+	}
+
+	private String safeDetail(String text) {
+		String safe = text.replace(apiKey, "[REDACTED]");
+		return safe.length() <= 4096 ? safe : safe.substring(0, 4096) + " [truncated]";
 	}
 
 	private static JsonNode firstChoice(String payload) throws IOException {
