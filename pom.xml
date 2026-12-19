@@ -173,6 +173,18 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>test-verifier-format-retry</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.verifier.VerifierFormatRetryTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>test-verifier-report-storage</id>
                         <phase>test</phase>
                         <goals><goal>exec</goal></goals>
