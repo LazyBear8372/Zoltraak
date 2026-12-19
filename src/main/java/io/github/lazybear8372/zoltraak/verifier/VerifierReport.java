@@ -46,8 +46,16 @@ public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Rev
 		}
 		String prefix = file.substring(0, file.length() - suffix.length());
 		Path output = slicesFile.resolveSibling(prefix + "verifier-" + flow.number() + ".json");
-		JsonReports.write(output, this);
+		JsonReports.write(output, new StoredReport(flow, verifier, status, review,
+			error == null ? null : new FailureSummary(error.type())));
 		return output;
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	private record StoredReport(FlowRef flow, AgentRef verifier, Status status, Review review, FailureSummary error) {
+	}
+
+	private record FailureSummary(FailureType type) {
 	}
 
 	private static Review parseReview(String response, int sliceCount) throws InvalidReview {
@@ -184,13 +192,17 @@ public record VerifierReport(FlowRef flow, AgentRef verifier, Status status, Rev
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record Failure(FailureType type, String message, String field, String rawResponse, Kind code, Integer httpStatus) {
+	public record Failure(FailureType type, String message, String field, String rawResponse, Kind code, Integer httpStatus, java.util.Map<String, String> details, String timestamp) {
+		public Failure(FailureType type, String message, String field, String rawResponse, Kind code, Integer httpStatus,
+				java.util.Map<String, String> details) {
+			this(type, message, field, rawResponse, code, httpStatus, details, java.time.Instant.now().toString());
+		}
 		public Failure(FailureType type, String message) {
 			this(type, message, null, null);
 		}
 
 		public Failure(FailureType type, String message, String field, String rawResponse) {
-			this(type, message, field, rawResponse, null, null);
+			this(type, message, field, rawResponse, null, null, null);
 		}
 	}
 }

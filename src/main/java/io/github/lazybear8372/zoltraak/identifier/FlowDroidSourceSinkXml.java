@@ -48,8 +48,7 @@ public final class FlowDroidSourceSinkXml {
 			try {
 				methods.addAll(parseBatch(batches.get(index), batchNumber));
 			} catch (IllegalArgumentException failure) {
-				throw new IOException("Invalid Identifier response in batch " + batchNumber + ": "
-					+ failure.getMessage(), failure);
+				throw new SourceSinkIdentifier.BatchFailure(batchNumber, batches.get(index).text(), failure);
 			}
 		}
 		if (methods.isEmpty()) {
@@ -75,7 +74,8 @@ public final class FlowDroidSourceSinkXml {
 		try {
 			results = JSON.readTree(batch.text()).path("results");
 		} catch (JsonProcessingException failure) {
-			throw new IllegalArgumentException("Expected a single JSON object.", failure);
+			throw new IllegalArgumentException("JSON parsing failed at line " + failure.getLocation().getLineNr()
+				+ ", column " + failure.getLocation().getColumnNr() + ": " + failure.getOriginalMessage(), failure);
 		}
 		if (!results.isArray()) {
 			throw new IllegalArgumentException("Expected a results array.");

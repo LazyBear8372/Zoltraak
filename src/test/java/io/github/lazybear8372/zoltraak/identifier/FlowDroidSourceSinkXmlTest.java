@@ -26,6 +26,15 @@ public final class FlowDroidSourceSinkXmlTest {
 		Path emptyOutput = directory.resolve("empty.xml");
 		try {
 			preservesValidPositions(mixedOutput);
+			String invalid = "{broken";
+			try {
+				FlowDroidSourceSinkXml.export(emptyOutput, List.of(new BatchResponse(
+					new IdentifierPrompt("test", "", List.of(CALLBACK)), invalid)));
+				throw new AssertionError("Invalid JSON was accepted.");
+			} catch (SourceSinkIdentifier.BatchFailure failure) {
+				check(failure.batch() == 1 && invalid.equals(failure.rawResponse())
+					&& failure.getMessage().contains("line 1"), "Missing batch diagnostics.");
+			}
 			check(FlowDroidSourceSinkXml.export(emptyOutput, List.of(response(CALLBACK, PARAMETER_SINK))).isEmpty()
 				&& Files.notExists(emptyOutput), "An ignored callback sink produced an empty XML definition.");
 		} finally {

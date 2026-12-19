@@ -20,7 +20,9 @@ public record AuditDecision(Decision decision, String summary, List<Concern> con
 		try {
 			json = ReviewJson.read(response);
 		} catch (JsonProcessingException failure) {
-			throw new InvalidAudit("The Auditor returned invalid JSON.");
+			var location = failure.getLocation();
+			throw new InvalidAudit("The Auditor returned invalid JSON at line " + location.getLineNr()
+				+ ", column " + location.getColumnNr() + ": " + failure.getOriginalMessage(), response);
 		}
 		if (json == null || !json.isObject() || json.size() != 3 || !json.path("concerns").isArray()) {
 			throw new InvalidAudit("Expected an audit object with decision, summary, and a concerns array.");
@@ -73,8 +75,12 @@ public record AuditDecision(Decision decision, String summary, List<Concern> con
 	}
 
 	static final class InvalidAudit extends IOException {
-		InvalidAudit(String message) {
+		private final String rawResponse;
+		InvalidAudit(String message) { this(message, null); }
+		InvalidAudit(String message, String rawResponse) {
 			super(message);
+			this.rawResponse = rawResponse;
 		}
+		String rawResponse() { return rawResponse; }
 	}
 }
