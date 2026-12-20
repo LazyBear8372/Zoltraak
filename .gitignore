@@ -14,6 +14,8 @@ local.properties
 
 # Generated graphify output
 /graphify-out/
+
+# Local planning documents
 /docs/superpowers/
 
 # Local settings and credentials
