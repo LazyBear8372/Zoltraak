@@ -12,6 +12,9 @@ local.properties
 *.jimple
 *.log
 
+# Generated graphify output
+/graphify-out/
+
 # Local settings and credentials
 /agents.yaml
 .env
