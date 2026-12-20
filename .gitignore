@@ -21,5 +21,7 @@ local.properties
 .env.*
 !.env.example
 .idea/
+/.codex/
+/.vscode/
 *.iml
 .DS_Store
