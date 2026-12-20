@@ -29,6 +29,7 @@ import com.openai.models.responses.ResponseOutputMessage.Phase;
 import com.openai.models.responses.ResponseStatus;
 import com.openai.models.responses.WebSearchTool;
 import io.github.lazybear8372.zoltraak.RequestException;
+import io.github.lazybear8372.zoltraak.ApiRequests;
 import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Claude;
 import io.github.lazybear8372.zoltraak.identifier.IdentifierClient.Gemini;
@@ -65,7 +66,8 @@ final class ReviewProviders {
 				.role(EasyInputMessage.Role.USER).content(message).build()));
 		}
 		while (true) {
-			var response = client.sdk().responses().create(request.input(ResponseCreateParams.Input.ofResponse(input)).build());
+			var response = ApiRequests.call(() -> client.sdk().responses().create(
+				request.input(ResponseCreateParams.Input.ofResponse(input)).build()));
 			if (!ResponseStatus.COMPLETED.equals(response.status().orElse(null))) {
 				throw new RequestException(Kind.INCOMPLETE_RESPONSE, "OpenAI stopped before returning a complete review.");
 			}
@@ -107,7 +109,7 @@ final class ReviewProviders {
 		}
 		messages.forEach(message -> message.accept(request));
 		while (true) {
-			var response = client.sdk().messages().create(request.build());
+			var response = ApiRequests.call(() -> client.sdk().messages().create(request.build()));
 			var reason = response.stopReason().orElse(null);
 			if (StopReason.END_TURN.equals(reason)) {
 				messages.add(builder -> builder.addMessage(response));
@@ -157,7 +159,7 @@ final class ReviewProviders {
 		var messages = new ArrayList<>(history.gemini);
 		messages.add(Content.builder().role("user").parts(prompt.userMessages().stream().map(Part::fromText).toList()).build());
 		while (true) {
-			var response = client.sdk().models.generateContent(model, messages, config);
+			var response = ApiRequests.call(() -> client.sdk().models.generateContent(model, messages, config));
 			var candidates = response.candidates().orElse(List.of());
 			if (candidates.isEmpty()) {
 				throw new RequestException(Kind.INVALID_API_RESPONSE, "Gemini returned no completion candidates.");

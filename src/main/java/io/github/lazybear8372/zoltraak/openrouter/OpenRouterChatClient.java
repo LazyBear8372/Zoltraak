@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.lazybear8372.zoltraak.RequestException;
+import io.github.lazybear8372.zoltraak.ApiRequests;
 import io.github.lazybear8372.zoltraak.RequestException.Kind;
 import java.io.IOException;
 import java.net.URI;
@@ -49,6 +50,10 @@ public final class OpenRouterChatClient implements AutoCloseable {
 	}
 
 	public JsonNode complete(ObjectNode body) throws IOException {
+		return ApiRequests.call(() -> completeOnce(body));
+	}
+
+	private JsonNode completeOnce(ObjectNode body) throws IOException {
 		var request = HttpRequest.newBuilder(endpoint)
 			.timeout(Duration.ofMinutes(2))
 			.header("Authorization", "Bearer " + apiKey)

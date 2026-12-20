@@ -16,6 +16,7 @@ import com.openai.models.responses.ResponseCreateParams;
 import com.openai.responses.OpenAIResponsesClient;
 import com.openai.responses.okhttp.OpenAIResponsesOkHttpClient;
 import io.github.lazybear8372.zoltraak.openrouter.OpenRouterChatClient;
+import io.github.lazybear8372.zoltraak.ApiRequests;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -24,9 +25,11 @@ public sealed interface IdentifierClient extends AutoCloseable
 	permits IdentifierClient.OpenAi, IdentifierClient.Claude, IdentifierClient.Gemini, OpenRouterIdentifierClient {
 	static IdentifierClient create(String provider, String apiKey, String location) {
 		return switch (provider) {
-			case "openai" -> new OpenAi(OpenAIResponsesOkHttpClient.builder().apiKey(apiKey).build());
-			case "anthropic" -> new Claude(AnthropicOkHttpClient.builder().apiKey(apiKey).build());
-			case "google" -> new Gemini(Client.builder().enterprise(false).apiKey(apiKey).build());
+			case "openai" -> new OpenAi(OpenAIResponsesOkHttpClient.builder().apiKey(apiKey).maxRetries(0).build());
+			case "anthropic" -> new Claude(AnthropicOkHttpClient.builder().apiKey(apiKey).maxRetries(0).build());
+			case "google" -> new Gemini(Client.builder().enterprise(false).apiKey(apiKey)
+				.httpOptions(com.google.genai.types.HttpOptions.builder()
+					.retryOptions(com.google.genai.types.HttpRetryOptions.builder().attempts(1)).build()).build());
 			case "openrouter" -> new OpenRouterIdentifierClient(new OpenRouterChatClient(apiKey));
 			default -> throw new IllegalArgumentException(
 				location + ".provider must be openai, anthropic, google, or openrouter.");
@@ -55,9 +58,9 @@ public sealed interface IdentifierClient extends AutoCloseable
 		}
 
 		@Override
-		public String classify(String model, String effort, String instructions, String input) {
+		public String classify(String model, String effort, String instructions, String input) throws IOException {
 			var request = requestBuilder(model, effort).instructions(instructions).input(input).store(false).build();
-			return sdk.responses().create(request).outputOrThrow().stream()
+			return ApiRequests.call(() -> sdk.responses().create(request)).outputOrThrow().stream()
 				.flatMap(item -> item.message().stream())
 				.flatMap(message -> message.contentOrThrow().stream())
 				.flatMap(content -> content.outputText().stream())
@@ -86,13 +89,13 @@ public sealed interface IdentifierClient extends AutoCloseable
 		}
 
 		@Override
-		public String classify(String model, String effort, String instructions, String input) {
+		public String classify(String model, String effort, String instructions, String input) throws IOException {
 			var request = requestBuilder(model, effort)
 				.system(instructions)
 				.addUserMessage(input)
 				.maxTokens(8192)
 				.build();
-			return sdk.messages().create(request).content().stream()
+			return ApiRequests.call(() -> sdk.messages().create(request)).content().stream()
 				.flatMap(content -> content.text().stream())
 				.map(block -> block.text())
 				.collect(Collectors.joining());
@@ -123,12 +126,12 @@ public sealed interface IdentifierClient extends AutoCloseable
 		}
 
 		@Override
-		public String classify(String model, String effort, String instructions, String input) {
+		public String classify(String model, String effort, String instructions, String input) throws IOException {
 			var config = requestBuilder(effort)
 				.systemInstruction(Content.fromParts(Part.fromText(instructions)))
 				.responseMimeType("application/json")
 				.build();
-			return sdk.models.generateContent(model, input, config).text();
+			return ApiRequests.call(() -> sdk.models.generateContent(model, input, config)).text();
 		}
 
 		@Override

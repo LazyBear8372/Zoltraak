@@ -161,6 +161,18 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>test-api-requests</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.ApiRequestsTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>test-verifier-errors</id>
                         <phase>test</phase>
                         <goals><goal>exec</goal></goals>

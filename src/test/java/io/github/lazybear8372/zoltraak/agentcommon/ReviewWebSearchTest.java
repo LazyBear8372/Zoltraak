@@ -42,6 +42,7 @@ public final class ReviewWebSearchTest {
 	}
 
 	public static void main(String[] args) throws Exception {
+		io.github.lazybear8372.zoltraak.ApiRequests.configure(java.util.Map.of("apiRequestsPerMinute", 60000));
 		testOpenRouter("auditor", Set.of("decision", "summary", "concerns"),
 			"{\"decision\":\"APPROVE\",\"summary\":\"review\",\"concerns\":[]}");
 		testOpenRouter("verifier", Set.of("verdict", "summary", "evidence", "limitations"),

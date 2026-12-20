@@ -79,6 +79,10 @@ Pipeline 아래 Artifacts에 저장된 파일이 APK별로 표시된다. 대화�
 - `--taint-paths <taint path json>`로 기존 FlowDroid의 `*.taint-paths.json`을 다시 매핑해 같은 디렉터리에 `*.java-slices.json`을 생성한다.
 - `--dynamic`으로 실물 기기 동적 검증을 켠다. 기본값은 정적 검증이다. 실행 시 ADB에 연결되고 인증된 실물 기기를 자동으로 찾고, Zoltraak이 분석 대상 APK를 각 기기의 현재 사용자에게 설치한다. 동일 패키지가 이미 설치돼 있으면 설치를 건너뛰며 설치된 버전은 확인하지 않는다. 설치 실패가 있으면 모든 대상 기기에 설치를 시도한 뒤 실패 내역을 출력하고 종료한다. Verifier와 Auditor는 `run_adb` 도구로 지정된 기기에서 ADB 하위 명령을 실행할 수 있다. 명령 허용 목록은 없으며 실행은 60초, 텍스트 출력은 32 KiB로 제한한다.
 
+## API 요청 속도
+
+`agents.yaml`의 최상위 `apiRequestsPerMinute`는 모든 Identifier, Verifier, Auditor가 프로세스 안에서 공유하는 분당 최대 API 요청 수다. 생략 시 20이며 1~60000의 정수를 사용한다. 도구 호출 후속 요청과 형식 재요청 및 HTTP 429 재시도도 포함한다. HTTP 429는 `Retry-After`가 있으면 그 시간을 따르고 없으면 지수 대기 후 최대 3회 재시도한다. 이 제한은 별도의 Zoltraak 프로세스나 외부 프로그램과 공유되지 않는다.
+
 ## Orchestrator Program
 
 - 한 APK의 Identifier들을 병렬 실행한다. 각 Identifier의 결과를 완료 순서대로 FlowDroid에 넘기며, FlowDroid는 한 번에 정의 한 세트를 분석한다.

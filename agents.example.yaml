@@ -1,3 +1,6 @@
+# 모든 에이전트의 API 요청에 공유되는 분당 최대 요청 수
+apiRequestsPerMinute: 20
+
 sourceSinkIdentifier:
   llms:
     - vulnerabilityType: Intent
