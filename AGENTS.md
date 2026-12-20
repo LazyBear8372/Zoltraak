@@ -128,6 +128,7 @@ GitHub Flow: 마일스톤 선정 → Issue 생성 → 브랜치 분리 → 작�
 - 새 작업을 시작할 때 적절한 진행 중 마일스톤에 배정하고, 없으면 새로 만든다.
 - 이슈와 구현 PR을 함께 묶어 진행 상황과 완료 여부를 추적한다.
 - 목표와 포함 범위는 마일스톤 설명에 적고, 기한은 합의된 경우에만 설정한다.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
