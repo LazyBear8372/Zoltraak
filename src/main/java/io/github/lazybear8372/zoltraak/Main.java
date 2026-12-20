@@ -65,6 +65,7 @@ public final class Main {
 			throw new IllegalArgumentException("Copy agents.example.yaml to agents.yaml and set apiKey.");
 		}
 		var agentYaml = AgentYaml.read(configuration);
+		ApiRequests.configure(agentYaml);
 		var verifiers = VerifierAgent.fromYaml(agentYaml);
 		var auditors = AuditorAgent.fromYaml(agentYaml);
 		if (verifiers.isEmpty() && !auditors.isEmpty()) {
