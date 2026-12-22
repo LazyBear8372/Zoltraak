@@ -27,3 +27,5 @@ FlowDroid의 기본 라이브러리 요약을 `SummaryTaintWrapper`로 적용한
 `path`는 데이터가 흐르는 `source → sink` 순서다. 각 항목에는 Jimple 문장과 확인할 수 있는 경우 소속 메서드 시그니처를 기록한다.
 
 분석 또는 결과 저장에 실패하면 `ApkPipeline`은 XML 옆에 `identifier-<설정 순번>.flowdroid.error.json`을 저장하고 대시보드 Artifacts에 등록한다. 발생 시각, APK·XML 경로, 예외 유형·메시지·원인과 스택 트레이스를 기록한다. FlowDroid가 결과 객체에 보고한 오류와 비정상 종료도 포함하며, 로그 저장 실패는 원래 오류의 suppressed 예외로 남긴다.
+
+생성한 내부 infoflow 엔진에는 `setThrowExceptions(true)`를 적용한다. FlowDroid가 예외를 내부에서 처리한 뒤 빈 집계 결과를 반환하더라도 분석 성공으로 오인하지 않도록, 내부 예외를 외부의 오류 JSON 저장 로직까지 전달한다.
