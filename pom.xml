@@ -113,6 +113,18 @@
                 </configuration>
                 <executions>
                     <execution>
+                        <id>test-analysis-errors</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.AnalysisErrorsTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>test-android-device-commands</id>
                         <phase>test</phase>
                         <goals><goal>exec</goal></goals>

@@ -11,9 +11,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import soot.jimple.Stmt;
+import soot.jimple.infoflow.InfoflowManager;
+import soot.jimple.infoflow.InfoflowConfiguration.StaticFieldTrackingMode;
 import soot.jimple.infoflow.InfoflowConfiguration.DataFlowDirection;
+import soot.jimple.infoflow.InfoflowConfiguration.DataFlowSolver;
 import soot.jimple.infoflow.InfoflowConfiguration.PathReconstructionMode;
 import soot.jimple.infoflow.android.SetupApplication;
+import soot.jimple.infoflow.android.SetupApplication.IInPlaceInfoflow;
+import soot.jimple.infoflow.data.pathBuilders.BatchPathBuilder;
+import soot.jimple.infoflow.data.pathBuilders.DefaultPathBuilderFactory;
+import soot.jimple.infoflow.data.pathBuilders.IAbstractionPathBuilder;
+import soot.jimple.infoflow.solver.executors.InterruptableExecutor;
 import soot.jimple.infoflow.methodSummary.taintWrappers.SummaryTaintWrapper;
 import soot.jimple.infoflow.results.AbstractResultSourceSinkInfo;
 import soot.jimple.infoflow.results.DataFlowResult;
@@ -34,13 +42,43 @@ public final class FlowDroidAnalysis {
 		List<TaintFlow> flows = new ArrayList<>();
 		InfoflowResults results;
 		try {
-			var application = new SetupApplication(androidJar.toFile(), apk.toFile());
+			var application = new SetupApplication(androidJar.toFile(), apk.toFile()) {
+				@Override
+				protected IInPlaceInfoflow createInfoflow() {
+					var infoflow = super.createInfoflow();
+					infoflow.setPathBuilderFactory(new DefaultPathBuilderFactory(getConfig().getPathConfiguration()) {
+						@Override
+						public IAbstractionPathBuilder createPathBuilder(InfoflowManager manager, InterruptableExecutor executor) {
+							var builder = super.createPathBuilder(manager, executor);
+							if (builder instanceof BatchPathBuilder batch) {
+								batch.setBatchSize(manager.getConfig().getPathConfiguration().getPathReconstructionBatchSize());
+							}
+							return builder;
+						}
+					});
+					return infoflow;
+				}
+			};
 			application.setTaintWrapper(new SummaryTaintWrapper());
 			var config = application.getConfig();
 			config.setDataFlowDirection(DataFlowDirection.Forwards);
+			config.getSolverConfiguration().setDataFlowSolver(DataFlowSolver.FineGrainedGC);
 			config.getSourceSinkConfig().setEnableLifecycleSources(true);
-			config.getPathConfiguration().setPathReconstructionMode(PathReconstructionMode.Precise);
+			var pathConfig = config.getPathConfiguration();
+			pathConfig.setPathReconstructionMode(PathReconstructionMode.Precise);
+			pathConfig.setMaxPathLength(positiveProperty("zoltraak.flowdroid.maxPathLength", pathConfig.getMaxPathLength()));
+			pathConfig.setMaxPathsPerAbstraction(positiveProperty("zoltraak.flowdroid.maxPathsPerAbstraction",
+				pathConfig.getMaxPathsPerAbstraction()));
+			pathConfig.setPathReconstructionBatchSize(positiveProperty("zoltraak.flowdroid.pathBatchSize",
+				pathConfig.getPathReconstructionBatchSize()));
 			config.setPathAgnosticResults(false);
+			if (Boolean.getBoolean("zoltraak.flowdroid.lowMemory")) {
+				config.setEnableExceptionTracking(false);
+				config.setStaticFieldTrackingMode(StaticFieldTrackingMode.ContextFlowInsensitive);
+				config.getAccessPathConfiguration().setAccessPathLength(1);
+				config.getSolverConfiguration().setMaxJoinPointAbstractions(1);
+				config.setPathAgnosticResults(true);
+			}
 			application.addResultsAvailableHandler((cfg, available) -> {
 				if (available != null) {
 					for (DataFlowResult flow : available.getResultSet()) {
@@ -58,7 +96,7 @@ public final class FlowDroidAnalysis {
 		}
 		if (results.getExceptions() != null && !results.getExceptions().isEmpty()) {
 			throw new IOException("FlowDroid reported analysis errors for " + apk + " with " + sourceSinkXml + ": "
-				+ results.getExceptions().getFirst());
+				+ String.join(System.lineSeparator(), results.getExceptions()));
 		}
 		if (results.getTerminationState() != InfoflowResults.TERMINATION_SUCCESS) {
 			throw new IOException("FlowDroid stopped before completing analysis for " + apk + " with " + sourceSinkXml
@@ -68,6 +106,22 @@ public final class FlowDroidAnalysis {
 		var taintPaths = new TaintPaths(apk.toString(), vulnerabilityType, sourceSinkXml.toString(), flows);
 		JsonReports.write(output, taintPaths);
 		return taintPaths;
+	}
+
+	private static int positiveProperty(String name, int defaultValue) {
+		String value = System.getProperty(name);
+		if (value == null) {
+			return defaultValue;
+		}
+		try {
+			int number = Integer.parseInt(value);
+			if (number > 0) {
+				return number;
+			}
+		} catch (NumberFormatException ignored) {
+			// Report a single error for malformed and non-positive values.
+		}
+		throw new IllegalArgumentException(name + " must be a positive integer: " + value);
 	}
 
 	private static TaintFlow toTaintFlow(IInfoflowCFG cfg, DataFlowResult flow) {

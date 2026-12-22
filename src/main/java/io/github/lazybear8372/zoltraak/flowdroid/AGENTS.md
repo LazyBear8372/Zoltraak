@@ -8,9 +8,15 @@
 
 `DataFlowDirection.Forwards`를 사용해 각 source에서 sink 방향으로 정방향 추적한다.
 
+데이터 흐름 solver는 `FineGrainedGC`를 사용해 분석 중 더 이상 필요한 경로 간선을 정리한다.
+
+JVM 속성 `zoltraak.flowdroid.lowMemory=true`는 예외 흐름 추적을 끄고, 정적 필드 추적을 효율적인 모드로 바꾸며, 최대 접근 경로 길이와 합류점 추상화 수를 각각 1로 제한한다. 또한 동일한 source–sink 쌍의 경로 변형을 하나로 합친다. 메모리 사용량이 줄 수 있지만 경로와 흐름을 놓치거나 부정확하게 보고할 수 있으므로 실행별로 선택한다.
+
 FlowDroid의 기본 라이브러리 요약을 `SummaryTaintWrapper`로 적용한다. 예를 들어 Intent를 통한 데이터 전달을 분석할 때 `putExtra()`는 값이 `Intent` 내부로 이동하는 중간 단계이며, `sendBroadcast()`의 `Intent` 인자가 전송 sink 후보이다.
 
 `PathReconstructionMode.Precise`로 FlowDroid가 찾은 데이터 흐름의 중간 Jimple 문장을 단순화 없이 복원한다.
+
+경로 복원 제한은 JVM 시스템 속성 `zoltraak.flowdroid.maxPathLength`, `zoltraak.flowdroid.maxPathsPerAbstraction`, `zoltraak.flowdroid.pathBatchSize`로 양의 정수를 지정해 실행별로 조정한다. 지정하지 않으면 FlowDroid 기본값을 사용한다. 제한을 낮추면 일부 경로가 누락될 수 있다.
 
 `pathAgnosticResults=false` 옵션을 통해 FlowDroid가 동일한 source–sink 쌍의 경로 변형을 보존한다. 같은 Jimple 문장이 다른 taint 상태에서 반복 기록될 수 있으므로 한 쌍에서 여러 복원 경로가 나올 수 있다.
 
@@ -19,3 +25,5 @@ FlowDroid의 기본 라이브러리 요약을 `SummaryTaintWrapper`로 적용한
 `Main`은 XML과 같은 디렉터리에 있는 `identifier-<설정 순번>.taint-paths.json`의 경로를 `FlowDroidAnalysis`에 넘긴다. `FlowDroidAnalysis`는 결과를 이 경로에 저장한 뒤 `TaintPaths` 객체를 반환하고, `Main`은 이 객체를 매핑 단계에 넘긴다.
 
 `path`는 데이터가 흐르는 `source → sink` 순서다. 각 항목에는 Jimple 문장과 확인할 수 있는 경우 소속 메서드 시그니처를 기록한다.
+
+분석 또는 결과 저장에 실패하면 `ApkPipeline`은 XML 옆에 `identifier-<설정 순번>.flowdroid.error.json`을 저장하고 대시보드 Artifacts에 등록한다. 발생 시각, APK·XML 경로, 예외 유형·메시지·원인과 스택 트레이스를 기록한다. FlowDroid가 결과 객체에 보고한 오류와 비정상 종료도 포함하며, 로그 저장 실패는 원래 오류의 suppressed 예외로 남긴다.
