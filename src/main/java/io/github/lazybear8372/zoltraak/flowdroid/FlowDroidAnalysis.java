@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import soot.jimple.Stmt;
+import soot.jimple.infoflow.AbstractInfoflow;
 import soot.jimple.infoflow.InfoflowManager;
 import soot.jimple.infoflow.InfoflowConfiguration.StaticFieldTrackingMode;
 import soot.jimple.infoflow.InfoflowConfiguration.DataFlowDirection;
@@ -42,23 +43,7 @@ public final class FlowDroidAnalysis {
 		List<TaintFlow> flows = new ArrayList<>();
 		InfoflowResults results;
 		try {
-			var application = new SetupApplication(androidJar.toFile(), apk.toFile()) {
-				@Override
-				protected IInPlaceInfoflow createInfoflow() {
-					var infoflow = super.createInfoflow();
-					infoflow.setPathBuilderFactory(new DefaultPathBuilderFactory(getConfig().getPathConfiguration()) {
-						@Override
-						public IAbstractionPathBuilder createPathBuilder(InfoflowManager manager, InterruptableExecutor executor) {
-							var builder = super.createPathBuilder(manager, executor);
-							if (builder instanceof BatchPathBuilder batch) {
-								batch.setBatchSize(manager.getConfig().getPathConfiguration().getPathReconstructionBatchSize());
-							}
-							return builder;
-						}
-					});
-					return infoflow;
-				}
-			};
+			var application = new Application(androidJar, apk);
 			application.setTaintWrapper(new SummaryTaintWrapper());
 			var config = application.getConfig();
 			config.setDataFlowDirection(DataFlowDirection.Forwards);
@@ -106,6 +91,30 @@ public final class FlowDroidAnalysis {
 		var taintPaths = new TaintPaths(apk.toString(), vulnerabilityType, sourceSinkXml.toString(), flows);
 		JsonReports.write(output, taintPaths);
 		return taintPaths;
+	}
+
+	static class Application extends SetupApplication {
+		Application(Path androidJar, Path apk) {
+			super(androidJar.toFile(), apk.toFile());
+		}
+
+		@Override
+		protected IInPlaceInfoflow createInfoflow() {
+			var infoflow = super.createInfoflow();
+			// FlowDroid otherwise logs internal failures and can return empty aggregated results.
+			((AbstractInfoflow) infoflow).setThrowExceptions(true);
+			infoflow.setPathBuilderFactory(new DefaultPathBuilderFactory(getConfig().getPathConfiguration()) {
+				@Override
+				public IAbstractionPathBuilder createPathBuilder(InfoflowManager manager, InterruptableExecutor executor) {
+					var builder = super.createPathBuilder(manager, executor);
+					if (builder instanceof BatchPathBuilder batch) {
+						batch.setBatchSize(manager.getConfig().getPathConfiguration().getPathReconstructionBatchSize());
+					}
+					return builder;
+				}
+			});
+			return infoflow;
+		}
 	}
 
 	private static int positiveProperty(String name, int defaultValue) {

@@ -3,6 +3,7 @@ package io.github.lazybear8372.zoltraak;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.lazybear8372.zoltraak.agentcommon.AndroidDevices;
 import io.github.lazybear8372.zoltraak.dashboard.PipelineProgress;
+import io.github.lazybear8372.zoltraak.flowdroid.InternalFailureFixture;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidates;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifier;
 import java.io.IOException;
@@ -24,6 +25,7 @@ public final class AnalysisErrorsTest {
 			classificationFailure(directory.resolve("classification"));
 			externalXmlFailure(directory.resolve("xml"));
 			flowDroidFailure(directory.resolve("flowdroid"));
+			internalFlowDroidFailure(directory.resolve("internal-flowdroid"));
 			loggingFailurePreservesCause(directory.resolve("unwritable"));
 		} finally {
 			try (var paths = Files.walk(directory)) {
@@ -102,6 +104,16 @@ public final class AnalysisErrorsTest {
 				&& report.path("stackTrace").asText().contains(expected.getMessage()) && hasArtifact(progress, "identifier-1.flowdroid.error.json"),
 				"FlowDroid diagnostics were lost.");
 		}
+	}
+
+	private static void internalFlowDroidFailure(Path output) throws Exception {
+		var failure = InternalFailureFixture.propagatedFailure();
+		Path saved = ApkPipeline.saveFlowDroidError(Path.of("test.apk"), output.resolve("identifier-1.xml"),
+			new IOException("FlowDroid failed", failure));
+		var report = JSON.readTree(saved.toFile());
+		check(report.path("stackTrace").asText().contains("Internal analysis failed")
+			&& report.path("stackTrace").asText().contains("Caused by: java.lang.NullPointerException: Access path is null"),
+			"Internally handled FlowDroid failure was not preserved in the error JSON.");
 	}
 
 	private static void loggingFailurePreservesCause(Path output) throws Exception {
