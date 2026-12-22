@@ -22,7 +22,7 @@ import java.util.Map;
 
 public final class Main {
 	private static final String USAGE = "Usage: Zoltraak [--apk <path>] [--android-jar <path>] [--dynamic]"
-		+ " [--taint-paths <taint-paths.json>]";
+		+ " [--taint-paths <taint-paths.json>] [--source-sink-xml <path>]";
 
 	private Main() {
 	}
@@ -86,13 +86,14 @@ public final class Main {
 		try (var monitor = dashboardAvailable ? devices.monitor(progress::updateDevices) : null;
 				SourceSinkIdentifiers configured = SourceSinkIdentifiers.fromYaml(agentYaml)) {
 			var identifiers = configured.identifiers();
-			var identifierModels = identifiers.stream().map(SourceSinkIdentifier::model).toList();
+			var identifierModels = options.sourceSinkXml() == null
+				? identifiers.stream().map(SourceSinkIdentifier::model).toList() : List.<String>of();
 			Map<Path, ApkCandidateExtractor> extractors = new HashMap<>();
 			Path outputRoot = Path.of("target", "source-sinks");
 			Files.createDirectories(outputRoot);
 			Path runDirectory = Files.createTempDirectory(outputRoot, "run-");
 			progress.setArtifactRoot(runDirectory);
-			System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n", identifiers.size(), apks.size());
+			System.out.printf("Prepared %d Identifier(s) for %d APK(s).%n", identifierModels.size(), apks.size());
 			int apkIndex = 0;
 			for (var entry : platforms.entrySet()) {
 				Path apk = entry.getKey();
@@ -116,7 +117,7 @@ public final class Main {
 				Path apkOutput = runDirectory.resolve(apk.getFileName());
 				System.out.printf("%s: %d external API candidate(s), %d callback candidate(s).%n",
 					apk, candidates.externalCalls().size(), candidates.callbacks().size());
-				boolean apkFailed = pipeline.run(apk, apkOutput, jar, candidates, identifiers);
+				boolean apkFailed = pipeline.run(apk, apkOutput, jar, candidates, identifiers, options.sourceSinkXml());
 				progress.finishApk(apkFailed);
 				reviewFailed |= apkFailed;
 			}
@@ -135,6 +136,7 @@ public final class Main {
 		Path apkPath = null;
 		Path androidJar = null;
 		Path taintPaths = null;
+		Path sourceSinkXml = null;
 		boolean dynamic = false;
 		for (int index = 0; index < args.length; index++) {
 			switch (args[index]) {
@@ -160,18 +162,30 @@ public final class Main {
 						throw new IllegalArgumentException("Expected a taint-paths.json report: " + taintPaths);
 					}
 				}
+				case "--source-sink-xml" -> {
+					if (sourceSinkXml != null || index + 1 == args.length || args[index + 1].startsWith("--")) {
+						throw new IllegalArgumentException(USAGE);
+					}
+					sourceSinkXml = Path.of(args[++index]);
+					if (!Files.isRegularFile(sourceSinkXml) || !Files.isReadable(sourceSinkXml)) {
+						throw new IllegalArgumentException("Expected a readable source/sink XML file: " + sourceSinkXml);
+					}
+				}
 				case "--dynamic" -> dynamic = true;
 				default -> throw new IllegalArgumentException(USAGE);
 			}
 		}
 		boolean replay = taintPaths != null;
+		if (sourceSinkXml != null && replay) {
+			throw new IllegalArgumentException("--source-sink-xml requires the APK analysis workflow.");
+		}
 		if (dynamic && replay) {
 			throw new IllegalArgumentException("--dynamic requires the Verifier workflow.");
 		}
 		if (androidJar != null && replay) {
 			throw new IllegalArgumentException("--android-jar requires the APK analysis workflow.");
 		}
-		return new Options(apkPath, androidJar, taintPaths, dynamic);
+		return new Options(apkPath, androidJar, taintPaths, sourceSinkXml, dynamic);
 	}
 
 	private static List<Path> selectApks(Path apk) throws IOException {
@@ -203,6 +217,6 @@ public final class Main {
 		return name != null && name.toString().toLowerCase(Locale.ROOT).endsWith(".apk");
 	}
 
-	private record Options(Path apkPath, Path androidJar, Path taintPaths, boolean dynamic) {
+	private record Options(Path apkPath, Path androidJar, Path taintPaths, Path sourceSinkXml, boolean dynamic) {
 	}
 }

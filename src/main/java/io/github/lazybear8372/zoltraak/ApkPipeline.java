@@ -22,6 +22,7 @@ import io.github.lazybear8372.zoltraak.mapping.JavaMethodSlices.Flow;
 import io.github.lazybear8372.zoltraak.verifier.VerifierAgent;
 import io.github.lazybear8372.zoltraak.verifier.VerifierReport;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -31,6 +32,8 @@ import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import soot.jimple.infoflow.android.source.parsers.xml.XMLSourceSinkParser;
+import soot.jimple.infoflow.sourcesSinks.definitions.ISourceSinkDefinitionProvider;
 
 final class ApkPipeline {
 	private final List<VerifierAgent> verifiers;
@@ -46,8 +49,8 @@ final class ApkPipeline {
 	}
 
 	boolean run(Path apk, Path output, Path androidJar, ApkCandidates candidates,
-			List<SourceSinkIdentifier> identifiers) throws IOException {
-		try (var analysis = new Analysis(apk, output, new FlowDroidAnalysis(androidJar), candidates, identifiers)) {
+			List<SourceSinkIdentifier> identifiers, Path sourceSinkXml) throws IOException {
+		try (var analysis = new Analysis(apk, output, new FlowDroidAnalysis(androidJar), candidates, identifiers, sourceSinkXml)) {
 			var first = analysis.next();
 			return first != null && mapAndReview(apk, androidJar, first, analysis);
 		}
@@ -214,7 +217,20 @@ final class ApkPipeline {
 	}
 
 	private record ErrorReport(String stage, String agent, String timestamp, Integer batch,
-			VerifierReport.Failure error) { }
+			VerifierReport.Failure error, String stackTrace) {
+		private ErrorReport(String stage, String agent, String timestamp, Integer batch, VerifierReport.Failure error) {
+			this(stage, agent, timestamp, batch, error, null);
+		}
+	}
+
+	private record FlowDroidErrorReport(String stage, String timestamp, String apk, String sourceSinkXml,
+			String exceptionType, String message, String stackTrace) { }
+
+	private static String stackTrace(Throwable failure) {
+		var text = new java.io.StringWriter();
+		failure.printStackTrace(new java.io.PrintWriter(text));
+		return text.toString();
+	}
 
 	static List<Path> writeVerifierErrors(Path slices, int flowNumber, String agent, List<VerifierReport> attempts)
 			throws IOException {
@@ -231,7 +247,18 @@ final class ApkPipeline {
 		return List.copyOf(paths);
 	}
 
-	private static void writeIdentifierError(Path output, int number, String model, Throwable failure) throws IOException {
+	private void writeIdentifierError(Path output, int number, String model, Throwable failure) {
+		try {
+			Path diagnostic = saveIdentifierError(output, number, model, failure);
+			progress.recordArtifact(Phase.IDENTIFICATION, diagnostic);
+			System.err.println("Identifier error log: " + diagnostic);
+		} catch (IOException | RuntimeException loggingFailure) {
+			failure.addSuppressed(loggingFailure);
+			System.err.println("Could not save Identifier error log: " + loggingFailure);
+		}
+	}
+
+	static Path saveIdentifierError(Path output, int number, String model, Throwable failure) throws IOException {
 		java.nio.file.Files.createDirectories(output);
 		var detail = io.github.lazybear8372.zoltraak.verifier.RequestFailureDiagnostics.describe("Identifier", failure);
 		Integer batch = null;
@@ -242,8 +269,19 @@ final class ApkPipeline {
 					batchFailure.getCause().getMessage(), null, batchFailure.rawResponse());
 			}
 		}
-		JsonReports.write(output.resolve("identifier-" + number + ".error.json"),
-			new ErrorReport("identifier", model, java.time.Instant.now().toString(), batch, detail));
+		Path diagnostic = output.resolve("identifier-" + number + ".error.json");
+		JsonReports.write(diagnostic,
+			new ErrorReport("identifier", model, java.time.Instant.now().toString(), batch, detail, stackTrace(failure)));
+		return diagnostic;
+	}
+
+	static Path saveFlowDroidError(Path apk, Path sourceSinkXml, Throwable failure) throws IOException {
+		Path diagnostic = sourceSinkXml.resolveSibling(sourceSinkXml.getFileName().toString().replaceFirst("\\.xml$", "")
+			+ ".flowdroid.error.json");
+		Files.createDirectories(diagnostic.toAbsolutePath().getParent());
+		JsonReports.write(diagnostic, new FlowDroidErrorReport("flowdroid", java.time.Instant.now().toString(),
+			apk.toString(), sourceSinkXml.toString(), failure.getClass().getName(), failure.getMessage(), stackTrace(failure)));
+		return diagnostic;
 	}
 
 	private static <T> BlockingQueue<Ticket<T>> tickets(List<T> agents, List<Agent> progress) {
@@ -306,17 +344,19 @@ final class ApkPipeline {
 		private final ExecutorCompletionService<Classification> completed = new ExecutorCompletionService<>(workers);
 		private int remaining;
 		private final List<SourceSinkIdentifier> identifiers;
+		private final Path sourceSinkXml;
 
 		private Analysis(Path apk, Path output, FlowDroidAnalysis flowDroid, ApkCandidates candidates,
-				List<SourceSinkIdentifier> identifiers) {
+				List<SourceSinkIdentifier> identifiers, Path sourceSinkXml) {
 			this.apk = apk;
+			this.sourceSinkXml = sourceSinkXml;
 			this.identifiers = identifiers;
 			this.output = output;
 			this.flowDroid = flowDroid;
-			remaining = identifiers.size();
+			remaining = sourceSinkXml == null ? identifiers.size() : 1;
 			var identification = progress.stage(Phase.IDENTIFICATION);
 			var agents = progress.agents(Role.IDENTIFIER);
-			for (int index = 0; index < identifiers.size(); index++) {
+			for (int index = 0; sourceSinkXml == null && index < identifiers.size(); index++) {
 				var identifier = identifiers.get(index);
 				var agent = agents.get(index);
 				int number = index + 1;
@@ -330,7 +370,7 @@ final class ApkPipeline {
 							List<BatchResponse> batches;
 							try {
 								batches = identifier.classify(candidates);
-							} catch (IOException | RuntimeException failure) {
+							} catch (IOException | RuntimeException | Error failure) {
 								writeIdentifierError(output, number, identifier.model(), failure);
 								throw failure;
 							}
@@ -347,6 +387,29 @@ final class ApkPipeline {
 		}
 
 		private AnalysisResult next() throws IOException {
+			if (sourceSinkXml != null && remaining > 0) {
+				remaining = 0;
+				Path xml = output.resolve("identifier-1.xml");
+				ISourceSinkDefinitionProvider definitions;
+				try {
+					Files.createDirectories(output);
+					Files.copy(sourceSinkXml, xml);
+					try (var input = Files.newInputStream(xml)) {
+						definitions = XMLSourceSinkParser.fromStream(input);
+					}
+				} catch (IOException | RuntimeException | Error failure) {
+					writeIdentifierError(output, 1, "External source/sink XML", failure);
+					throw failure;
+				}
+				progress.recordArtifact(Phase.IDENTIFICATION, xml);
+				Path report = output.resolve("identifier-1.taint-paths.json");
+				String type = identifiers.isEmpty() ? "External source/sink XML" : identifiers.getFirst().vulnerabilityType();
+				System.out.printf("[%s] External source/sink XML: %s%n", apk, xml);
+				TaintPaths paths = analyze(definitions, xml, report, type);
+				progress.recordArtifact(Phase.FLOWDROID, report);
+				System.out.printf("[%s] FlowDroid reported %d flow(s): %s%n", apk, paths.flows().size(), report);
+				return new AnalysisResult(1, report, paths);
+			}
 			while (remaining > 0) {
 				var classification = await(completed, "an Identifier");
 				remaining--;
@@ -356,7 +419,7 @@ final class ApkPipeline {
 				java.util.Optional<soot.jimple.infoflow.sourcesSinks.definitions.ISourceSinkDefinitionProvider> definitions;
 				try {
 					definitions = FlowDroidSourceSinkXml.export(xml, classification.batches());
-				} catch (SourceSinkIdentifier.BatchFailure failure) {
+				} catch (IOException | RuntimeException | Error failure) {
 					writeIdentifierError(output, classification.number(), identifiers.get(classification.number() - 1).model(), failure);
 					throw failure;
 				}
@@ -370,7 +433,7 @@ final class ApkPipeline {
 					Path report = output.resolve(name + ".taint-paths.json");
 					TaintPaths paths;
 					try (var handoff = progress.handoff(classification.agent().nodeId(), Phase.FLOWDROID.name())) {
-						paths = progress.stage(Phase.FLOWDROID).track(() -> flowDroid.analyze(apk, definitions.get(), xml, report, type));
+						paths = analyze(definitions.get(), xml, report, type);
 					}
 					progress.recordArtifact(Phase.FLOWDROID, report);
 					System.out.printf("[%s, %s] FlowDroid reported %d flow(s): %s%n", apk, type, paths.flows().size(), report);
@@ -379,6 +442,23 @@ final class ApkPipeline {
 			}
 			progress.stage(Phase.FLOWDROID).seal();
 			return null;
+		}
+
+		private TaintPaths analyze(ISourceSinkDefinitionProvider definitions, Path xml, Path report, String type)
+				throws IOException {
+			try {
+				return progress.stage(Phase.FLOWDROID).track(() -> flowDroid.analyze(apk, definitions, xml, report, type));
+			} catch (IOException | RuntimeException | Error failure) {
+				try {
+					Path diagnostic = saveFlowDroidError(apk, xml, failure);
+					progress.recordArtifact(Phase.FLOWDROID, diagnostic);
+					System.err.println("FlowDroid error log: " + diagnostic);
+				} catch (IOException | RuntimeException loggingFailure) {
+					failure.addSuppressed(loggingFailure);
+					System.err.println("Could not save FlowDroid error log: " + loggingFailure);
+				}
+				throw failure;
+			}
 		}
 
 		@Override

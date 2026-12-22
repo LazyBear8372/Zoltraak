@@ -23,3 +23,7 @@ Identifier LLM은 `agents.yaml`의 `sourceSinkIdentifier.llms`에 적힌 대로 
 ## FlowDroid XML 생성 및 전달
 
 분류된 source, sink 후보가 하나라도 있으면, 검증된 정의를 Java 객체로 FlowDroid에 전달하고 해당 설정 항목의 XML 파일로 저장한다.
+
+## 오류 로그
+
+LLM 분류 또는 XML 생성·입력 처리에 실패하면 APK 산출물 디렉터리에 `identifier-<설정 순번>.error.json`을 저장한다. 모델, 발생 시각, 배치 번호, API 오류 정보, 잘못된 원본 응답과 예외 스택 트레이스를 기록하며 대시보드 Artifacts에 등록한다. 로그 저장에 실패해도 원래 오류를 유지한다.
