@@ -10,7 +10,14 @@ public record ApkCandidates(List<ExternalCall> externalCalls, List<Callback> cal
 		}
 	}
 
-	public record ExternalCall(MethodSignature method, boolean declarationResolved) {
+	public record ExternalCall(MethodSignature method, boolean declarationResolved, List<MethodSignature> callers) {
+		public ExternalCall {
+			callers = List.copyOf(callers);
+		}
+
+		public ExternalCall(MethodSignature method, boolean declarationResolved) {
+			this(method, declarationResolved, List.of());
+		}
 	}
 
 	public record Callback(MethodSignature implementation, List<MethodSignature> externalDeclarations) {

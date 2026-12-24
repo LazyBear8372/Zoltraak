@@ -24,6 +24,8 @@ public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt
 		Prioritize recall over precision. Include plausible source and sink positions even if you are uncertain,
 		as long as the analysis description and the method's role support the classification.
 		Downstream taint analysis will check whether paths that include the selected positions represent vulnerable flows.
+		Classify from the supplied signatures, descriptors, known API semantics, and analysis criterion.
+		Actual vulnerability verification belongs to downstream reviewers.
 
 		Return a JSON object with exactly one result for each supplied candidateId.
 		Each result gives its positions, using lower-case role "source" or "sink".
@@ -41,7 +43,8 @@ public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt
 	static List<IdentifierPrompt> batches(String vulnerabilityType, String additionalPrompt, ApkCandidates extracted) {
 		List<Candidate> candidates = new ArrayList<>();
 		for (ApkCandidates.ExternalCall call : extracted.externalCalls()) {
-			candidates.add(new Candidate(candidates.size() + 1, "methodCall", call.method(), List.of(), call.declarationResolved()));
+			candidates.add(new Candidate(candidates.size() + 1, "methodCall", call.method(), List.of(), call.declarationResolved(),
+				call.callers().stream().map(MethodLookup::of).toList()));
 		}
 		for (ApkCandidates.Callback callback : extracted.callbacks()) {
 			candidates.add(new Candidate(candidates.size() + 1, "callback",
@@ -64,10 +67,32 @@ public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt
 	}
 
 	String input() throws JsonProcessingException {
-		return JSON.writeValueAsString(Map.of("candidates", candidates));
+		var signatures = candidates.stream().map(candidate -> new SignatureCandidate(candidate.candidateId(),
+			candidate.callType(), candidate.method(), candidate.externalDeclarations(), candidate.declarationResolved())).toList();
+		return JSON.writeValueAsString(Map.of("candidates", signatures));
 	}
 
+	private record SignatureCandidate(int candidateId, String callType, MethodSignature method,
+		List<MethodSignature> externalDeclarations, boolean declarationResolved) { }
+
 	public record Candidate(int candidateId, String callType, MethodSignature method,
-		List<MethodSignature> externalDeclarations, boolean declarationResolved) {
+		List<MethodSignature> externalDeclarations, boolean declarationResolved, List<MethodLookup> callers) {
+		public Candidate(int candidateId, String callType, MethodSignature method,
+				List<MethodSignature> externalDeclarations, boolean declarationResolved) {
+			this(candidateId, callType, method, externalDeclarations, declarationResolved, List.of());
+		}
+
+		@com.fasterxml.jackson.annotation.JsonProperty
+		public MethodLookup javaMethod() {
+			return MethodLookup.of(method);
+		}
+	}
+
+	public record MethodLookup(String originalClassName, String signature) {
+		static MethodLookup of(MethodSignature method) {
+			String owner = method.owner();
+			String className = owner.startsWith("L") && owner.endsWith(";") ? owner.substring(1, owner.length() - 1) : owner;
+			return new MethodLookup(className.replace('/', '.'), method.name() + method.descriptor());
+		}
 	}
 }

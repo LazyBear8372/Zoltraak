@@ -52,6 +52,11 @@ public final class ApkCandidateExtractorTest {
 				"Ljava/lang/System;->currentTimeMillis()J")), "Unexpected external calls: " + actualCalls);
 			check(candidates.externalCalls().stream().allMatch(ExternalCall::declarationResolved),
 				"A bundled API or SDK call did not resolve to its declaration.");
+			for (var call : candidates.externalCalls()) {
+				String caller = call.callers().getFirst().toString();
+				check(caller.equals(call.method().owner().equals(ARCH) ? "Lvendor/Other;->forward()V" : "Ldemo/App;->run()V"),
+					"Caller context was lost or associated with the wrong API: " + call);
+			}
 			var callbacks = candidates.callbacks().stream().map(callback -> callback.implementation().toString()).toList();
 			check(callbacks.equals(List.of("Ldemo/App;->run()V")), "Unexpected callback implementations: " + callbacks);
 		} finally {

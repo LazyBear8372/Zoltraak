@@ -13,26 +13,33 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public final class JadxReviewTools implements ReviewTools.Lookup {
 	private static final String METHOD_TOOL = "get_java_method";
 	private static final String MANIFEST_TOOL = "get_android_manifest";
-	private final JadxOutput output;
+	private final OutputSource output;
 	private final AndroidFlagLookup flags;
 	private final List<Tool> definitions;
+	private final Consumer<MethodLookupEvent> methodObserver;
 
 	public JadxReviewTools(JadxOutput output) {
 		this(output, null);
 	}
 
 	public JadxReviewTools(JadxOutput output, Path androidJar) {
+		this(() -> output, androidJar);
+	}
+
+	public JadxReviewTools(OutputSource output, Path androidJar) {
 		this.output = output;
+		methodObserver = ignored -> { };
 		flags = androidJar == null ? null : new AndroidFlagLookup(androidJar);
 		var schema = Map.<String, Object>of("type", "object", "properties", Map.of(
 			"originalClassName", Map.of("type", "string", "minLength", 1,
-				"description", "The originalClassName from the Java method slice"),
+				"description", "The originalClassName from a method slice or candidate lookup key"),
 			"signature", Map.of("type", "string", "minLength", 1,
-				"description", "The method name and DEX descriptor from the Java method slice")),
+				"description", "The method name and DEX descriptor from a slice or candidate lookup key")),
 			"required", List.of("originalClassName", "signature"), "additionalProperties", false);
 		var available = new ArrayList<Tool>();
 		available.add(new Tool(METHOD_TOOL, "Read a single decompiled Java method from this APK.", schema));
@@ -43,6 +50,17 @@ public final class JadxReviewTools implements ReviewTools.Lookup {
 			available.add(AndroidFlagLookup.definition());
 		}
 		definitions = List.copyOf(available);
+	}
+
+	private JadxReviewTools(JadxReviewTools original, Consumer<MethodLookupEvent> observer) {
+		output = original.output;
+		flags = original.flags;
+		definitions = original.definitions;
+		methodObserver = observer;
+	}
+
+	public JadxReviewTools observingMethods(Consumer<MethodLookupEvent> observer) {
+		return new JadxReviewTools(this, observer);
 	}
 
 	@Override
@@ -58,11 +76,36 @@ public final class JadxReviewTools implements ReviewTools.Lookup {
 		if (MANIFEST_TOOL.equals(name)) {
 			return readManifest(arguments);
 		}
+		if (METHOD_TOOL.equals(name)) {
+			return observedMethod(arguments);
+		}
 		if (arguments == null || !arguments.isObject()) {
 			return new Result("Supply the lookup arguments as a JSON object.", true);
 		}
 		if (FLAG_TOOL.equals(name)) {
 			return readFlags(arguments);
+		}
+		return new Result("Unknown review tool.", true);
+	}
+
+	private Result observedMethod(JsonNode arguments) {
+		String owner = arguments == null ? null : arguments.path("originalClassName").textValue();
+		String signature = arguments == null ? null : arguments.path("signature").textValue();
+		methodObserver.accept(new MethodLookupEvent("lookup_started", owner, signature, false, 0, null));
+		try {
+			var result = readMethod(arguments);
+			methodObserver.accept(new MethodLookupEvent("lookup_finished", owner, signature, result.error(),
+				result.error() ? 0 : result.text().length(), result.error() ? result.text() : "MAPPED"));
+			return result;
+		} catch (RuntimeException | Error failure) {
+			methodObserver.accept(new MethodLookupEvent("lookup_finished", owner, signature, true, 0, failure.getClass().getName()));
+			throw failure;
+		}
+	}
+
+	private Result readMethod(JsonNode arguments) {
+		if (arguments == null || !arguments.isObject()) {
+			return new Result("Supply the lookup arguments as a JSON object.", true);
 		}
 		String className = arguments.path("originalClassName").textValue();
 		String signature = arguments.path("signature").textValue();
@@ -70,7 +113,7 @@ public final class JadxReviewTools implements ReviewTools.Lookup {
 			return new Result("Supply originalClassName and signature as non-empty strings.", true);
 		}
 		try {
-			var method = output.findJavaMethod(className, signature);
+			var method = output.get().findJavaMethod(className, signature);
 			return method.status() == Status.MAPPED ? new Result(method.code(), false)
 				: new Result("Java method unavailable (" + method.status() + ").", true);
 		} catch (IOException failure) {
@@ -83,7 +126,7 @@ public final class JadxReviewTools implements ReviewTools.Lookup {
 			return new Result(MANIFEST_TOOL + " takes no arguments.", true);
 		}
 		try {
-			return new Result(ApkManifest.readXml(output.apk()), false);
+			return new Result(ApkManifest.readXml(output.get().apk()), false);
 		} catch (IOException failure) {
 			return new Result("Could not read AndroidManifest.xml from this APK.", true);
 		}
@@ -103,4 +146,12 @@ public final class JadxReviewTools implements ReviewTools.Lookup {
 			return new Result("Could not read constants from the selected android.jar.", true);
 		}
 	}
+
+	@FunctionalInterface
+	public interface OutputSource {
+		JadxOutput get() throws IOException;
+	}
+
+	public record MethodLookupEvent(String event, String originalClassName, String signature, boolean error,
+		int returnedCharacters, String detail) { }
 }

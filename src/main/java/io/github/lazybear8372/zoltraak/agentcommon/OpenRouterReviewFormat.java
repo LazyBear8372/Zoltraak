@@ -22,6 +22,8 @@ final class OpenRouterReviewFormat {
 	}
 
 	static Map<String, Object> forRole(String role) {
+		// Identifier positions have conditional fields; local XML validation remains authoritative.
+		if (role.equals("identifier")) return Map.of("type", "json_object");
 		var schema = switch (role) {
 			case "verifier" -> VERIFIER;
 			case "auditor" -> AUDITOR;

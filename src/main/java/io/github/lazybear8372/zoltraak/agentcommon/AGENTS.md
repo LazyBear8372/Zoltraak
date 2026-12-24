@@ -1,6 +1,6 @@
 # Agent Common
 
-Verifier와 Auditor가 공유하는 LLM 요청, Java 조회 API, 실물 기기 지원을 제공한다.
+Verifier와 Auditor가 공유하는 모델 요청과 읽기 전용 Java 조회 API를 제공한다. Identifier는 현재 시그니처만 사용하는 단일 분류 요청으로 실행한다. 실물 기기 도구는 Verifier와 Auditor에만 제공한다.
 
 ## agent tools
 
@@ -10,8 +10,8 @@ Verifier와 Auditor가 공유하는 LLM 요청, Java 조회 API, 실물 기기 �
 
 분석 대상 APK에서 디컴파일된 Java 메서드 하나의 선언과 본문을 조회한다. 분기 조건, 입력값 검사, 호출 관계를 확인할 때 사용한다.
 
-- `originalClassName`: 코드 슬라이스의 `javaMethod.originalClassName`. APK의 DEX에 기록된 클래스명을 조회 키로 사용하고, JADX 매핑을 통해 대응하는 Java 코드를 읽는다.
-- `signature`: 코드 슬라이스의 `javaMethod.signature`. 메서드명과 DEX 디스크립터를 그대로 전달한다. 예를 들어 `onCreate(Landroid/os/Bundle;)V`는 `Bundle` 인자를 받고 반환값이 없는 메서드다.
+- `originalClassName`: 코드 슬라이스 또는 Identifier 후보의 `javaMethod.originalClassName`이나 `callers[].originalClassName`. APK의 DEX에 기록된 클래스명을 조회 키로 사용하고, JADX 매핑을 통해 대응하는 Java 코드를 읽는다.
+- `signature`: 코드 슬라이스 또는 Identifier 후보의 `javaMethod.signature`나 `callers[].signature`. 메서드명과 DEX 디스크립터를 그대로 전달한다. 예를 들어 `onCreate(Landroid/os/Bundle;)V`는 `Bundle` 인자를 받고 반환값이 없는 메서드다.
 
 ```json
 {"originalClassName":"com.example.MainActivity","signature":"onCreate(Landroid/os/Bundle;)V"}
@@ -105,3 +105,7 @@ Java 메서드, AndroidManifest, SDK 상수 조회 안내는 `ReviewPrompt`에 �
 `ReviewTools`는 동적 검증 중 `run_adb`도 제공한다. Verifier와 Auditor는 `deviceId`와 ADB 하위 명령의 인자 배열을 전달하며, 별도 명령 허용 목록은 없다. 종료 코드와 합쳐진 텍스트 출력을 돌려준다. 대화형 명령은 지원하지 않고 실행 시간은 60초, 출력은 32 KiB로 제한한다.
 
 기기마다 티켓이 하나씩 있다. APK 설치, 환경 조회, 범용 명령은 해당 기기의 티켓을 획득해 처리하고 끝나면 반납한다.
+
+Identifier의 `ReviewAgent.classify()` 도구 루프 경로는 현재 비활성 상태이며, `IdentifierClient.classify()`로 배치당 단일 분류 요청을 보낸다. `JadxReviewTools`는 지연 생성한 APK별 JADX 결과를 공유한다. 외부 API의 호출자 정보는 DEX 후보 추출 시 수집한다.
+
+Identifier의 조회 관찰 기능은 현재 실행 경로에서 사용하지 않는다. 원래 도구 인스턴스나 다른 Identifier·Verifier·Auditor의 관찰 설정은 변경하지 않는다. 조회 로그에는 본문을 저장하지 않는다.
