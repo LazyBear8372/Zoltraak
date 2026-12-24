@@ -106,6 +106,10 @@ Java 메서드, AndroidManifest, SDK 상수 조회 안내는 `ReviewPrompt`에 �
 
 기기마다 티켓이 하나씩 있다. APK 설치, 환경 조회, 범용 명령은 해당 기기의 티켓을 획득해 처리하고 끝나면 반납한다.
 
+## 그룹 입력
+
+`method_slice`는 메서드 집합의 각 메서드를 제공하며 순번은 인용용이다. `end_of_flow`에는 `sliceCount`와 전체 `sourceSinkPairs`가 들어간다. 각 쌍은 source, sink, 원본 taint 보고서의 `originalFlowNumbers`를 보존한다. 원본 경로 번호와 검토 그룹 번호는 다르다.
+
 Identifier의 `ReviewAgent.classify()` 도구 루프 경로는 현재 비활성 상태이며, `IdentifierClient.classify()`로 배치당 단일 분류 요청을 보낸다. `JadxReviewTools`는 지연 생성한 APK별 JADX 결과를 공유한다. 외부 API의 호출자 정보는 DEX 후보 추출 시 수집한다.
 
 Identifier의 조회 관찰 기능은 현재 실행 경로에서 사용하지 않는다. 원래 도구 인스턴스나 다른 Identifier·Verifier·Auditor의 관찰 설정은 변경하지 않는다. 조회 로그에는 본문을 저장하지 않는다.

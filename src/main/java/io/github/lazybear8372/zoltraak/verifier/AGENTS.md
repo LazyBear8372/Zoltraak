@@ -4,7 +4,7 @@ taint 경로가 취약한지 판단하는 AI agent
 
 ## code slice 분석
 
-FlowDroid가 탐지하고 Mapping이 Java 메서드 단위로 변환한 taint 경로를 분석한다.
+Mapping이 메서드 집합으로 통합한 검토 그룹을 분석한다. 메서드 순서와 반복 및 부분집합을 합쳤으므로 slice 순번은 실행 순서가 아니다. 각 매핑된 메서드의 본문을 조회하고 `sourceSinkPairs`의 모든 호출 쌍을 검토한다. 하나라도 근거가 있으면 SUPPORTED, 모든 쌍을 배제할 수 있으면 NOT_SUPPORTED, 그 외는 INSUFFICIENT_EVIDENCE이다. 미해결 쌍은 limitations에 기록한다. 원본 경로는 `originalFlowNumbers`로 추적한다.
 
 ## tool
 
@@ -20,7 +20,7 @@ FlowDroid가 탐지하고 Mapping이 Java 메서드 단위로 변환한 taint �
 
 ## 보고서 제작 및 전달
 
-주어진 taint 경로별로 `identifier-<번호>.verifier-<경로 번호>.json`이라는 이름의 보고서를 작성한다. 이 보고서는 Verifier가 작성한 보고서를 검토하는 역할을 하는 Auditor 에이전트에게 객체로 제공된다.
+주어진 검토 그룹별로 `identifier-<번호>.verifier-<그룹 번호>.json`이라는 이름의 보고서를 작성한다. 이 보고서는 Verifier가 작성한 보고서를 검토하는 역할을 하는 Auditor 에이전트에게 객체로 제공된다.
 
 Verifier는 세 가지 판정을 내린다.
 - SUPPORTED: 취약점 가설을 뒷받침하는 근거가 존재함.

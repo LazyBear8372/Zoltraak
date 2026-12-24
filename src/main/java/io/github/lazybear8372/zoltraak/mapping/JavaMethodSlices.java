@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 public final class JavaMethodSlices {
 	public static final String TAINT_PATHS_SUFFIX = "taint-paths.json";
@@ -44,8 +45,24 @@ public final class JavaMethodSlices {
 			throw new IOException("The selected APK does not match the taint report APK: " + recordedApk);
 		}
 		var flows = new ArrayList<Flow>();
-		for (var flow : taintPaths.flows()) {
-			flows.add(new Flow(flow.source(), flow.sink(), slice(flow.path(), index)));
+		for (var group : MethodReviewGroups.collect(taintPaths.flows())) {
+			var slices = new ArrayList<Slice>();
+			for (String signature : group.methods.stream().sorted().toList()) {
+				var match = index.find(signature);
+				slices.add(new Slice(signature, match.status(), match.method(), List.of()));
+			}
+			var pairs = new LinkedHashMap<EndpointPair, List<Integer>>();
+			for (int number : group.originalFlows) {
+				var original = taintPaths.flows().get(number - 1);
+				pairs.computeIfAbsent(new EndpointPair(original.source(), original.sink()), ignored -> new ArrayList<>()).add(number);
+			}
+			// Unknown signatures cannot be used to deduplicate or absorb another flow.
+			var first = taintPaths.flows().get(group.originalFlows.getFirst() - 1);
+			if (first.path().isEmpty() || first.path().stream().anyMatch(step -> step.methodSignature() == null
+				|| step.methodSignature().isBlank())) slices = new ArrayList<>(slice(first.path(), index));
+			var endpoints = pairs.entrySet().stream()
+				.map(entry -> new SourceSinkPair(entry.getKey().source(), entry.getKey().sink(), entry.getValue())).toList();
+			flows.add(new Flow(slices, endpoints));
 		}
 		return new Report(apk.toString(), JadxOutput.version(), taintPaths.vulnerabilityType(), input.toString(), flows);
 	}
@@ -88,7 +105,23 @@ public final class JavaMethodSlices {
 	public record Slice(String methodSignature, Status status, JavaMethod javaMethod, List<PathStep> steps) {
 	}
 
-	public record Flow(Endpoint source, Endpoint sink, List<Slice> slices) {
+	private record EndpointPair(Endpoint source, Endpoint sink) { }
+
+	public record SourceSinkPair(Endpoint source, Endpoint sink, List<Integer> originalFlowNumbers) {
+		public SourceSinkPair {
+			originalFlowNumbers = List.copyOf(originalFlowNumbers);
+		}
+	}
+
+	public record Flow(List<Slice> slices, List<SourceSinkPair> sourceSinkPairs) {
+		public Flow {
+			slices = List.copyOf(slices);
+			sourceSinkPairs = List.copyOf(sourceSinkPairs);
+		}
+
+		public Flow(Endpoint source, Endpoint sink, List<Slice> slices) {
+			this(slices, List.of(new SourceSinkPair(source, sink, List.of())));
+		}
 	}
 
 	public record Report(String apk, String jadxVersion, String vulnerabilityType, String taintPaths, List<Flow> flows) {

@@ -2,9 +2,11 @@
 
 ## 매핑 기준
 
-JADX로 APK를 디컴파일 했을 때 나오는 Java 코드의 메서드 단위로 Jimple 코드 묶어 하나의 슬라이스를 구성한다. 같은 메서드의 연속 노드는 `steps[]`에 묶고, `A → B → A`처럼 다시 방문하면 각각의 방문을 별도 슬라이스로 남긴다. `steps[]`에는 원래 Jimple 문장과 반복 노드를 그대로 보존한다.
+Jimple 경로에 등장한 메서드 시그니처를 집합으로 묶는다. 순서와 반복이 다른 같은 집합은 하나의 검토 그룹으로 합치고, 다른 집합의 진부분집합은 이를 포함하는 최대 집합에 합친다. 여러 최대 집합이 포함하면 메서드 수가 가장 적은 그룹, 동률이면 원본에서 먼저 등장한 그룹 하나에 배정한다.
 
-매핑하지 못한 슬라이스는 `javaMethod: null`과 함께 `steps`를 보존한다. `status`는 `MISSING_SIGNATURE`, `INVALID_SIGNATURE`, `NOT_FOUND`, `AMBIGUOUS`, `NO_JAVA_CODE` 중 해당 사유를 기록한다. 빈 경로의 `slices`는 빈 배열이다.
+메서드 시그니처가 누락되거나 경로가 비어 있으면 집합 비교에서 제외하고 독립 그룹으로 보존한다. 그룹 내 메서드는 시그니처 순으로 한 번씩 매핑하며 `steps`는 빈 배열이다. 이는 실행 순서나 데이터 흐름의 동등성을 의미하지 않는다. Verifier와 Auditor는 Java 메서드 API로 본문 전체를 조회한다.
+
+각 그룹의 `sourceSinkPairs`는 원래 source·sink 호출 쌍과 1부터 시작하는 `originalFlowNumbers`를 보존한다. 원래 문장 순서와 반복은 수정하지 않은 `taint-paths.json`에서 해당 번호로 추적한다. 누락 시그니처가 있는 독립 그룹은 기존 Jimple steps를 보존한다.
 
 ## 작동 방식
 
@@ -22,12 +24,12 @@ FlowDroid가 만든 TaintPath 객체 안에 있는 각 단계의 methodSignature
 
 ## 슬라이스 보고서
 
-보고서에는 `apk`, `jadxVersion`, `vulnerabilityType`, `taintPaths`, `flows`가 들어간다.
+보고서에는 `apk`, `jadxVersion`, `vulnerabilityType`, `taintPaths`, `flows`가 들어간다. `flows`의 각 항목은 원본 경로가 아니라 메서드 집합별 검토 그룹이다.
 
 `MAPPED` 슬라이스의 `javaMethod`에는 JADX 표시 이름인 `className`, 원래 클래스명인 `originalClassName`, 메서드명과 DEX 디스크립터를 합친 `signature`가 들어간다.
 
 ## 저장 및 전달
 
-매핑은 `TaintPaths`를 받아 슬라이스 보고서 `JavaMethodSlices.Report` 객체를 반환하고 `identifier-<설정 순번>.java-slices.json` 이름으로 로컬에 저장한다. Main.main()은 `JavaMethodSlices.Report` 객체에서 flow를 하나씩 꺼내 Verifier에게 전달한다.
+매핑은 `TaintPaths`를 받아 슬라이스 보고서 `JavaMethodSlices.Report` 객체를 반환하고 `identifier-<설정 순번>.java-slices.json` 이름으로 로컬에 저장한다. Main.main()은 `JavaMethodSlices.Report` 객체에서 검토 그룹을 하나씩 꺼내 Verifier에게 전달한다. 보고서의 flow 번호는 이 그룹의 순번이며 원본 taint 경로 번호와 다르다.
 
 매핑에서 만든 `JadxOutput`는 `agentcommon`과 공유하여 `JadxReviewTools`가 Java 메서드 API를 직접 호출하는 데 사용된다.

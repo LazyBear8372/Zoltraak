@@ -63,7 +63,7 @@ flowchart TB
 1. Source/Sink 판정: [Identifier 후보 추출 규칙](src/main/java/io/github/lazybear8372/zoltraak/identifier/AGENTS.md)에 따라 APK의 DEX에서 외부 API 호출과 콜백 구현을 추린다. 취약점 유형별 SourceSinkIdentifier LLM이 후보의 시그니처를 살펴보고 source, sink를 추려 FlowDroid용 XML 파일을 만든다. Identifier 설정 하나당 XML 파일 하나를 만든다. 설정 키 `sourceSinkIdentifier.llms`는 유지한다.
 2. 정적 분석: Identifier가 생성한 Source/Sink XML 파일 하나당 FlowDroid를 한 번 실행한다. 기본 라이브러리 요약을 사용해 각 source에서 sink 방향으로 정방향 추적하고, 연결된 Jimple 경로를 복원한다.
 3. Jimple–Java 매핑: JADX의 `mapping.json`에 있는 원래 클래스명과 DEX 메서드 시그니처로 Jimple 문장이 속한 Java 메서드를 찾는다. APK당 한 번 JADX로 디컴파일하고 매핑을 `identifier-<설정 순번>.java-slices.json`에 저장한다.
-4. 유형별 검증: Verifier 세션 하나에 Jimple taint 경로 하나를 배정한다. 같은 APK를 보는 Verifier와 Auditor는 `JadxReviewTools` 하나를 공유하고, 각 메서드의 Java 본문을 필요할 때 Java 메서드 API로 직접 조회한다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. Verifier 에이전트는 판정과 근거를 검증해 경로별 JSON 보고서로 저장한다.
+4. 유형별 검증: Verifier 세션 하나에 메서드 집합별 검토 그룹 하나를 배정한다. 메서드 순서와 반복을 무시해 동일 집합을 합치고 부분집합을 포함 그룹에 통합하며, 모든 source·sink 호출 쌍과 원본 경로 번호를 보존한다. 같은 APK를 보는 Verifier와 Auditor는 `JadxReviewTools` 하나를 공유하고, 각 메서드의 Java 본문을 필요할 때 Java 메서드 API로 직접 조회한다. Verifier Agent와 Audit Agent는 필요한 경우 실물 기기를 통해 위험하지 않은 동적검증을 수행할 수 있다. Verifier 에이전트는 판정과 근거를 검증해 경로별 JSON 보고서로 저장한다.
 5. 감사 및 재검증: `auditor.agents`에 설정된 Auditor 에이전트가 코드 슬라이스와 Verifier 보고서를 받아 공유 Java 조회 API를 활용하여 정적 근거를 독립 검토한다. 보완 요청은 보고서를 만든 Verifier에게 전달하며 경로마다 최대 세 번 재검증한다. 승인하거나 한도에 도달하면 최종 Markdown 보고서를 저장하고, 남은 이견이 있으면 함께 기록한다.
 6. 최종 보고서 전달: 감사가 완료된 최종 보고서를 Discord 웹훅으로 전송한다.
 7. 다음 APK 진행: 한 APK에 대한 작업이 종료되면 다음 APK에 대해 같은 flow를 진행한다. 한 APK에 대한 모든 작업이 종료되어야 다음 APK를 진행한다.

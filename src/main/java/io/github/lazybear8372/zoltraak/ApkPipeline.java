@@ -90,7 +90,7 @@ final class ApkPipeline {
 								failed |= result(finished);
 							}
 							int flowNumber = index + 1;
-							String pathLabel = "Identifier " + current.identifierNumber() + " · path " + flowNumber;
+							String pathLabel = "Identifier " + current.identifierNumber() + " · method group " + flowNumber;
 							Flow flow = slices.flows().get(index);
 							var task = verification.queue();
 							reviews.submit(() -> review(apk, output, flowNumber, pathLabel, type, flow, jadxTools, availableVerifiers,
