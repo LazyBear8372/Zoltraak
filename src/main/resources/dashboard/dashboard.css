@@ -212,6 +212,7 @@ section { margin-top: 22px; }
 .pipeline-node[data-status="SKIPPED"] { border-style: dashed; }
 .pipeline-node .badge { font-size: 12px; }
 .node-task { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.node-progress { font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 
 .pipeline-edges {
   position: absolute;

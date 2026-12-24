@@ -124,6 +124,7 @@ final class ApkPipeline {
 			var verifier = ticket.agent();
 			var agent = ticket.progress();
 			boolean verified = false;
+			boolean reportsSaved = false;
 			agent.start("Reviewing " + pathLabel);
 			verification.start();
 			try {
@@ -180,10 +181,11 @@ final class ApkPipeline {
 						progress.recordArtifact(Phase.AUDIT_REPORTS, diagnostic);
 					}
 					reports.finish(false);
+					reportsSaved = true;
 					return !verified || auditFailed;
 				}
 			} finally {
-				agent.finish(verified, verified ? "Review complete" : "Review failed");
+				agent.finish(verified && reportsSaved, verified && reportsSaved ? "Review complete" : "Review failed");
 				availableVerifiers.add(ticket);
 			}
 		}
@@ -394,6 +396,7 @@ final class ApkPipeline {
 			for (int index = 0; sourceSinkXml == null && index < identifiers.size(); index++) {
 				var identifier = identifiers.get(index);
 				var agent = agents.get(index);
+				agent.setTotalUnits(candidates.externalCalls().size() + candidates.callbacks().size());
 				int number = index + 1;
 				var task = identification.queue();
 				completed.submit(() -> {
@@ -406,7 +409,7 @@ final class ApkPipeline {
 							try {
 								batches = identifier.classify(candidates, batch -> new IdentifierLookupLog(
 									output.resolve("identifier-" + number + ".batch-" + batch + ".lookups.jsonl"), identifier.model(), batch,
-									path -> progress.recordArtifact(Phase.IDENTIFICATION, path)));
+									path -> progress.recordArtifact(Phase.IDENTIFICATION, path)), agent::completeUnits);
 							} catch (IOException | RuntimeException | Error failure) {
 								writeIdentifierError(output, number, identifier.model(), failure);
 								throw failure;

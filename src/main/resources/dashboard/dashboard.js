@@ -87,6 +87,7 @@ const detailStatusLabel = document.querySelector("#node-detail-status-label");
 const detailStatus = document.querySelector("#node-detail-status");
 const detailModel = document.querySelector("#node-detail-model");
 const detailTask = document.querySelector("#node-detail-task");
+const detailProgress = document.querySelector("#node-detail-progress");
 const detailElapsed = document.querySelector("#node-detail-elapsed");
 const detailWork = document.querySelector("#node-detail-work");
 const detailDeviceActivity = document.querySelector("#node-detail-device-activity");
@@ -109,11 +110,20 @@ function taskCounts(stage, includeEmpty = false) {
   }).filter(([, count]) => includeEmpty || count > 0).map(([name, count]) => `${count} ${name}`).join(" · ");
 }
 
+function agentProgress(agent) {
+  const completed = (agent.completedUnits ?? 0).toLocaleString();
+  const unit = agent.role === "IDENTIFIER" ? "candidates" : "review groups";
+  const total = agent.totalUnits == null ? "" : ` / ${agent.totalUnits.toLocaleString()}`;
+  const failed = agent.failedUnits ? ` · ${agent.failedUnits.toLocaleString()} failed` : "";
+  return `${completed}${total} ${unit} completed${failed}`;
+}
+
 function graphNode(id, label, kind, role) {
   const node = element("button", "", "pipeline-node");
   const title = element("strong", label);
   const badge = element("span", "", "badge with-dot");
   const task = element("span", "", "node-task");
+  const progress = kind === "agent" ? element("span", "", "node-progress") : undefined;
   title.id = `node-label-${id}`;
   badge.id = `node-status-${id}`;
   task.id = `node-task-${id}`;
@@ -123,12 +133,17 @@ function graphNode(id, label, kind, role) {
   node.setAttribute("aria-labelledby", title.id);
   node.setAttribute("aria-describedby", `${badge.id} ${task.id}`);
   node.append(title, badge, task);
+  if (progress) {
+    progress.id = `node-progress-${id}`;
+    node.append(progress);
+    node.setAttribute("aria-describedby", `${badge.id} ${task.id} ${progress.id}`);
+  }
   node.addEventListener("click", () => {
     selectedNodeId = id;
     renderDetails();
     details.showModal();
   });
-  graphNodes.set(id, { node, label, kind, role, badge, task });
+  graphNodes.set(id, { node, label, kind, role, badge, task, progress });
   const item = element("li");
   item.append(node);
   return item;
@@ -217,6 +232,10 @@ function renderGraph() {
     setStatus(item.badge, status);
     if (item.task.textContent !== task) {
       item.task.textContent = task;
+    }
+    if (item.progress) {
+      const progress = agentProgress(item.data);
+      if (item.progress.textContent !== progress) item.progress.textContent = progress;
     }
   }
   scheduleEdges();
@@ -324,6 +343,7 @@ function renderDetails() {
   stageFields.hidden = kind !== "stage";
   if (kind === "agent") {
     detailModel.textContent = data.model || "—";
+    detailProgress.textContent = agentProgress(data);
     if (detailTask.textContent !== data.task) {
       detailTask.textContent = data.task;
     }

@@ -257,6 +257,9 @@ public final class PipelineProgress {
 		private String task = "Waiting for work";
 		private long startedAt;
 		private long endedAt;
+		private int completedUnits;
+		private int failedUnits;
+		private Integer totalUnits;
 
 		private Agent(Role role, int number, String model) {
 			this.role = role;
@@ -266,6 +269,22 @@ public final class PipelineProgress {
 
 		public String nodeId() {
 			return role.name() + "-" + number;
+		}
+
+		public void setTotalUnits(int total) {
+			synchronized (PipelineProgress.this) {
+				if (total < 0) throw new IllegalArgumentException("Total units must not be negative.");
+				totalUnits = total;
+				changed();
+			}
+		}
+
+		public void completeUnits(int count) {
+			synchronized (PipelineProgress.this) {
+				if (count < 0) throw new IllegalArgumentException("Completed units must not be negative.");
+				completedUnits += count;
+				changed();
+			}
 		}
 
 		public void start(String activity) {
@@ -286,6 +305,10 @@ public final class PipelineProgress {
 
 		public void finish(boolean successful, String activity) {
 			synchronized (PipelineProgress.this) {
+				if (status == Status.RUNNING && role != Role.IDENTIFIER) {
+					if (successful) completedUnits++;
+					else failedUnits++;
+				}
 				status = successful ? Status.COMPLETED : Status.FAILED;
 				endedAt = System.currentTimeMillis();
 				update(activity);
@@ -294,9 +317,11 @@ public final class PipelineProgress {
 
 		private AgentView view() {
 			if (status == Status.WAITING && apkStatus != Status.RUNNING) {
-				return new AgentView(nodeId(), role, number, model, Status.SKIPPED, "No work assigned", 0, 0);
+				return new AgentView(nodeId(), role, number, model, Status.SKIPPED, "No work assigned", 0, 0,
+					completedUnits, failedUnits, totalUnits);
 			}
-			return new AgentView(nodeId(), role, number, model, status, task, startedAt, endedAt);
+			return new AgentView(nodeId(), role, number, model, status, task, startedAt, endedAt,
+				completedUnits, failedUnits, totalUnits);
 		}
 	}
 
@@ -329,7 +354,8 @@ public final class PipelineProgress {
 	record StageView(Phase phase, Status status, int queued, int active, int completed, int failed) {
 	}
 
-	record AgentView(String id, Role role, int number, String model, Status status, String task, long startedAt, long endedAt) {
+	record AgentView(String id, Role role, int number, String model, Status status, String task, long startedAt, long endedAt,
+		int completedUnits, int failedUnits, Integer totalUnits) {
 	}
 
 	record HandoffView(String from, String to, int total, int active) {
