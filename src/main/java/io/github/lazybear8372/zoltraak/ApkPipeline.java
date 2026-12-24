@@ -13,6 +13,7 @@ import io.github.lazybear8372.zoltraak.dashboard.PipelineProgress.Stage.Work;
 import io.github.lazybear8372.zoltraak.flowdroid.FlowDroidAnalysis;
 import io.github.lazybear8372.zoltraak.flowdroid.TaintPaths;
 import io.github.lazybear8372.zoltraak.identifier.ApkCandidates;
+import io.github.lazybear8372.zoltraak.identifier.IdentifierLookupLog;
 import io.github.lazybear8372.zoltraak.identifier.FlowDroidSourceSinkXml;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifier;
 import io.github.lazybear8372.zoltraak.identifier.SourceSinkIdentifier.BatchResponse;
@@ -266,7 +267,7 @@ final class ApkPipeline {
 		Integer batch = null;
 		if (failure instanceof SourceSinkIdentifier.BatchFailure batchFailure) {
 			batch = batchFailure.batch();
-			if (batchFailure.rawResponse() != null) {
+			if (batchFailure.invalidResponse()) {
 				detail = new VerifierReport.Failure(VerifierReport.FailureType.INVALID_RESPONSE,
 					batchFailure.getCause().getMessage(), null, batchFailure.rawResponse());
 			}
@@ -403,7 +404,9 @@ final class ApkPipeline {
 						try (var handoff = progress.handoff(Phase.PREPARATION.name(), agent.nodeId())) {
 							List<BatchResponse> batches;
 							try {
-								batches = identifier.classify(candidates);
+								batches = identifier.classify(candidates, batch -> new IdentifierLookupLog(
+									output.resolve("identifier-" + number + ".batch-" + batch + ".lookups.jsonl"), identifier.model(), batch,
+									path -> progress.recordArtifact(Phase.IDENTIFICATION, path)));
 							} catch (IOException | RuntimeException | Error failure) {
 								writeIdentifierError(output, number, identifier.model(), failure);
 								throw failure;
