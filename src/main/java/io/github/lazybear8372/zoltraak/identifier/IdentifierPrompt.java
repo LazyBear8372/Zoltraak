@@ -72,6 +72,13 @@ public record IdentifierPrompt(String vulnerabilityType, String additionalPrompt
 		return JSON.writeValueAsString(Map.of("candidates", signatures));
 	}
 
+	String retryInput(String response, String validationError) throws JsonProcessingException {
+		var input = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(input());
+		input.put("previousResponse", response);
+		input.put("validationError", validationError);
+		return JSON.writeValueAsString(input);
+	}
+
 	private record SignatureCandidate(int candidateId, String callType, MethodSignature method,
 		List<MethodSignature> externalDeclarations, boolean declarationResolved) { }
 

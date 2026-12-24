@@ -113,6 +113,30 @@
                 </configuration>
                 <executions>
                     <execution>
+                        <id>test-identifier-format-retry</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.identifier.IdentifierFormatRetryTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>test-identifier-agent</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.identifier.IdentifierAgentTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>test-analysis-errors</id>
                         <phase>test</phase>
                         <goals><goal>exec</goal></goals>

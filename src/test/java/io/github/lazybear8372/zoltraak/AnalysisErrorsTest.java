@@ -73,6 +73,10 @@ public final class AnalysisErrorsTest {
 			var report = JSON.readTree(output.resolve("identifier-1.error.json").toFile());
 			check(report.path("batch").asInt() == 1 && report.path("stackTrace").asText().contains("NullPointerException")
 				&& hasArtifact(progress, "identifier-1.error.json"), "Classification error log was not registered.");
+			var lookupLog = output.resolve("identifier-1.batch-1.lookups.jsonl");
+			var entries = Files.readAllLines(lookupLog);
+			check(entries.size() == 2 && JSON.readTree(entries.getLast()).path("event").asText().equals("batch_failed")
+				&& hasArtifact(progress, lookupLog.getFileName().toString()), "Failed batch lookup log was not registered.");
 		}
 	}
 

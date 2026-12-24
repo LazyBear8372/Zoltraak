@@ -41,6 +41,10 @@ public final class FlowDroidSourceSinkXml {
 	private FlowDroidSourceSinkXml() {
 	}
 
+	static void validate(BatchResponse batch, int batchNumber) {
+		parseBatch(batch, batchNumber);
+	}
+
 	public static Optional<ISourceSinkDefinitionProvider> export(Path output, List<BatchResponse> batches) throws IOException {
 		List<MethodDefinition> methods = new ArrayList<>();
 		for (int index = 0; index < batches.size(); index++) {
@@ -70,6 +74,9 @@ public final class FlowDroidSourceSinkXml {
 	}
 
 	private static List<MethodDefinition> parseBatch(BatchResponse batch, int batchNumber) {
+		if (batch.text() == null || batch.text().isBlank()) {
+			throw new IllegalArgumentException("Identifier returned no JSON text.");
+		}
 		JsonNode results;
 		try {
 			results = JSON.readTree(batch.text()).path("results");

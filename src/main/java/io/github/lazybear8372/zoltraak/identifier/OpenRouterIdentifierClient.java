@@ -20,9 +20,7 @@ public record OpenRouterIdentifierClient(OpenRouterChatClient chat) implements I
 			throw new IOException("OpenRouter did not complete the classification.");
 		}
 		String text = choice.path("message").path("content").textValue();
-		if (text == null || text.isBlank()) {
-			throw new IOException("OpenRouter returned no classification text.");
-		}
+		// Empty final text is validated and retried with other malformed batch responses.
 		return text;
 	}
 
