@@ -50,16 +50,18 @@ public final class FlowDroidAnalysis {
 			var application = new Application(androidJar, apk);
 			application.setTaintWrapper(new SummaryTaintWrapper());
 			var config = application.getConfig();
+			config.setMaxThreadNum(2);
 			config.setDataFlowDirection(DataFlowDirection.Forwards);
 			config.getSolverConfiguration().setDataFlowSolver(DataFlowSolver.FineGrainedGC);
 			config.getSourceSinkConfig().setEnableLifecycleSources(true);
 			var pathConfig = config.getPathConfiguration();
-			pathConfig.setPathReconstructionMode(PathReconstructionMode.Precise);
+			pathConfig.setSequentialPathProcessing(true);
+			pathConfig.setPathReconstructionMode(PathReconstructionMode.Fast);
 			pathConfig.setMaxPathLength(positiveProperty("zoltraak.flowdroid.maxPathLength", pathConfig.getMaxPathLength()));
 			pathConfig.setMaxPathsPerAbstraction(positiveProperty("zoltraak.flowdroid.maxPathsPerAbstraction",
-				pathConfig.getMaxPathsPerAbstraction()));
+				3));
 			pathConfig.setPathReconstructionBatchSize(positiveProperty("zoltraak.flowdroid.pathBatchSize",
-				pathConfig.getPathReconstructionBatchSize()));
+				1));
 			config.setPathAgnosticResults(false);
 			if (Boolean.getBoolean("zoltraak.flowdroid.lowMemory")) {
 				config.setEnableExceptionTracking(false);

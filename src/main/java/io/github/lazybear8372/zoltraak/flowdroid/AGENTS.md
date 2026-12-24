@@ -10,13 +10,15 @@
 
 데이터 흐름 solver는 `FineGrainedGC`를 사용해 분석 중 더 이상 필요한 경로 간선을 정리한다.
 
+FlowDroid 작업 스레드는 최대 2개로 제한하고, 경로 복원은 순차 처리해 메모리 사용량을 줄인다.
+
 JVM 속성 `zoltraak.flowdroid.lowMemory=true`는 예외 흐름 추적을 끄고, 정적 필드 추적을 효율적인 모드로 바꾸며, 최대 접근 경로 길이와 합류점 추상화 수를 각각 1로 제한한다. 또한 동일한 source–sink 쌍의 경로 변형을 하나로 합친다. 메모리 사용량이 줄 수 있지만 경로와 흐름을 놓치거나 부정확하게 보고할 수 있으므로 실행별로 선택한다.
 
 FlowDroid의 기본 라이브러리 요약을 `SummaryTaintWrapper`로 적용한다. 예를 들어 Intent를 통한 데이터 전달을 분석할 때 `putExtra()`는 값이 `Intent` 내부로 이동하는 중간 단계이며, `sendBroadcast()`의 `Intent` 인자가 전송 sink 후보이다.
 
-`PathReconstructionMode.Precise`로 FlowDroid가 찾은 데이터 흐름의 중간 Jimple 문장을 단순화 없이 복원한다.
+`PathReconstructionMode.Fast`로 FlowDroid가 찾은 데이터 흐름의 중간 Jimple 경로를 단순화를 허용해 복원한다.
 
-경로 복원 제한은 JVM 시스템 속성 `zoltraak.flowdroid.maxPathLength`, `zoltraak.flowdroid.maxPathsPerAbstraction`, `zoltraak.flowdroid.pathBatchSize`로 양의 정수를 지정해 실행별로 조정한다. 지정하지 않으면 FlowDroid 기본값을 사용한다. 제한을 낮추면 일부 경로가 누락될 수 있다.
+경로 복원 제한은 JVM 시스템 속성 `zoltraak.flowdroid.maxPathLength`, `zoltraak.flowdroid.maxPathsPerAbstraction`, `zoltraak.flowdroid.pathBatchSize`로 양의 정수를 지정해 실행별로 조정한다. 기본값은 추상화당 최대 경로 수 3개, 배치 크기 1개이며, 최대 경로 길이는 FlowDroid 기본값을 사용한다. 최대 경로 수나 길이 제한을 낮추면 일부 경로가 누락될 수 있다.
 
 `pathAgnosticResults=false` 옵션을 통해 FlowDroid가 동일한 source–sink 쌍의 경로 변형을 보존한다. 같은 Jimple 문장이 다른 taint 상태에서 반복 기록될 수 있으므로 한 쌍에서 여러 복원 경로가 나올 수 있다.
 
