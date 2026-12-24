@@ -161,6 +161,18 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>test-null-source-sink</id>
+                        <phase>test</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <arguments>
+                                <argument>-cp</argument>
+                                <classpath/>
+                                <argument>io.github.lazybear8372.zoltraak.flowdroid.NullSourceSinkTest</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>test-analysis-errors</id>
                         <phase>test</phase>
                         <goals><goal>exec</goal></goals>

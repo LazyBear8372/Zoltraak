@@ -29,3 +29,5 @@ FlowDroid의 기본 라이브러리 요약을 `SummaryTaintWrapper`로 적용한
 분석 또는 결과 저장에 실패하면 `ApkPipeline`은 XML 옆에 `identifier-<설정 순번>.flowdroid.error.json`을 저장하고 대시보드 Artifacts에 등록한다. 발생 시각, APK·XML 경로, 예외 유형·메시지·원인과 스택 트레이스를 기록한다. FlowDroid가 결과 객체에 보고한 오류와 비정상 종료도 포함하며, 로그 저장 실패는 원래 오류의 suppressed 예외로 남긴다.
 
 생성한 내부 infoflow 엔진에는 `setThrowExceptions(true)`를 적용한다. FlowDroid가 예외를 내부에서 처리한 뒤 빈 집계 결과를 반환하더라도 분석 성공으로 오인하지 않도록, 내부 예외를 외부의 오류 JSON 저장 로직까지 전달한다.
+
+`NullSafeSourceSinkManager`는 호출별 실제 Jimple 인자가 `NullConstant`인 위치의 source·sink 정의를 접근 경로 생성 전에 제외한다. 해당 위치만 제거한 정의 사본을 사용하므로 같은 시그니처의 다른 호출이나 다른 인자·base·반환값 정의는 유지한다. 모든 위치가 제외되면 그 호출의 해당 정의를 제거하여 FlowDroid의 빈 정의 fallback이 적용되지 않게 한다. 실제 값이 불명확한 지역 변수를 null이라고 추정하지 않으며, sink 후보 조회의 `sourceAccessPath == null`은 인자의 null 여부와 구분한다. XML과 원본 FlowDroid JAR은 변경하지 않는다.
