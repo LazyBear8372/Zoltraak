@@ -62,14 +62,26 @@ public record ReviewAgent(String id, String provider, String model, String reaso
 			}
 			var requestPrompt = prompt.withLookupGuidance().withDeviceGuidance(devices);
 			var tools = new ReviewTools(jadxTools, devices, id);
-			return switch (client) {
-				case OpenAi openAi -> ReviewProviders.openAi(requestPrompt, tools, openAi, model, reasoningEffort, history);
-				case Claude claude -> ReviewProviders.claude(requestPrompt, tools, claude, model, reasoningEffort, history);
-				case Gemini gemini -> ReviewProviders.gemini(requestPrompt, tools, gemini, model, reasoningEffort, history);
-				case OpenRouterIdentifierClient openRouter ->
-					ReviewProviders.openRouter(requestPrompt, tools, openRouter.chat(), role, model, reasoningEffort, history);
-			};
+			return request(client, role, model, reasoningEffort, requestPrompt, tools, history);
 		}
+	}
+
+	/** A fresh classification conversation with the same tool loop used by the reviewers. */
+	public static String classify(IdentifierClient client, String model, String effort, ReviewPrompt prompt,
+			JadxReviewTools jadxTools) throws IOException {
+		return request(client, "identifier", model, effort, prompt.withLookupGuidance(),
+			new ReviewTools(jadxTools, AndroidDevices.disabled()), new ReviewProviders.History());
+	}
+
+	private static String request(IdentifierClient client, String role, String model, String effort, ReviewPrompt prompt,
+			ReviewTools tools, ReviewProviders.History history) throws IOException {
+		return switch (client) {
+			case OpenAi openAi -> ReviewProviders.openAi(prompt, tools, openAi, model, effort, history);
+			case Claude claude -> ReviewProviders.claude(prompt, tools, claude, model, effort, history);
+			case Gemini gemini -> ReviewProviders.gemini(prompt, tools, gemini, model, effort, history);
+			case OpenRouterIdentifierClient openRouter ->
+				ReviewProviders.openRouter(prompt, tools, openRouter.chat(), role, model, effort, history);
+		};
 	}
 
 	public final class Session {

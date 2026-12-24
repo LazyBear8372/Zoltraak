@@ -50,20 +50,22 @@ final class ApkPipeline {
 
 	boolean run(Path apk, Path output, Path androidJar, ApkCandidates candidates,
 			List<SourceSinkIdentifier> identifiers, Path sourceSinkXml) throws IOException {
-		try (var analysis = new Analysis(apk, output, new FlowDroidAnalysis(androidJar), candidates, identifiers, sourceSinkXml)) {
-			var first = analysis.next();
-			return first != null && mapAndReview(apk, androidJar, first, analysis);
+		try (var jadx = new SharedJadx(apk)) {
+			var tools = new JadxReviewTools(jadx::get, androidJar);
+			try (var analysis = new Analysis(apk, output, new FlowDroidAnalysis(androidJar), candidates, identifiers, sourceSinkXml)) {
+				var first = analysis.next();
+				return first != null && mapAndReview(apk, first, analysis, jadx, tools);
+			}
 		}
 	}
 
-	private boolean mapAndReview(Path apk, Path androidJar, AnalysisResult first, Analysis analysis) throws IOException {
+	private boolean mapAndReview(Path apk, AnalysisResult first, Analysis analysis, SharedJadx jadx, JadxReviewTools jadxTools)
+			throws IOException {
 		var availableVerifiers = tickets(verifiers, progress.agents(Role.VERIFIER));
 		var availableAuditors = tickets(auditors, progress.agents(Role.AUDITOR));
 		var mapping = progress.stage(Phase.MAPPING);
 		var verification = progress.stage(Phase.VERIFICATION);
-		try (var jadx = mapping.track(() -> JadxOutput.decompile(apk));
-				var workers = verifiers.isEmpty() ? null : Executors.newFixedThreadPool(verifiers.size(), Thread.ofVirtual().factory())) {
-			var jadxTools = new JadxReviewTools(jadx, androidJar);
+		try (var workers = verifiers.isEmpty() ? null : Executors.newFixedThreadPool(verifiers.size(), Thread.ofVirtual().factory())) {
 			var reviews = workers == null ? null : new ExecutorCompletionService<Boolean>(workers);
 			int outstanding = 0;
 			boolean failed = false;
@@ -73,7 +75,7 @@ final class ApkPipeline {
 					Path output;
 					try (var task = mapping.queue(); var handoff = progress.handoff(Phase.FLOWDROID.name(), Phase.MAPPING.name())) {
 						task.start();
-						slices = jadx.mapSlices(current.path(), current.paths());
+						slices = jadx.get().mapSlices(current.path(), current.paths());
 						output = JavaMethodSlices.writeReport(slices);
 						progress.recordArtifact(Phase.MAPPING, output);
 						task.finish(false);
@@ -334,6 +336,38 @@ final class ApkPipeline {
 	}
 
 	private record Ticket<T>(T agent, Agent progress) {
+	}
+
+	/** Shared lazy output stays open until both Identifier workers and review workers stop. */
+	private static final class SharedJadx implements AutoCloseable {
+		private final Path apk;
+		private JadxOutput output;
+		private IOException failure;
+		private boolean closed;
+
+		SharedJadx(Path apk) {
+			this.apk = apk;
+		}
+
+		synchronized JadxOutput get() throws IOException {
+			if (closed) throw new IOException("JADX output is closed.");
+			if (failure != null) throw failure;
+			if (output == null) {
+				try {
+					output = JadxOutput.decompile(apk);
+				} catch (IOException failed) {
+					failure = failed;
+					throw failed;
+				}
+			}
+			return output;
+		}
+
+		@Override
+		public synchronized void close() throws IOException {
+			closed = true;
+			if (output != null) output.close();
+		}
 	}
 
 	private final class Analysis implements AutoCloseable {

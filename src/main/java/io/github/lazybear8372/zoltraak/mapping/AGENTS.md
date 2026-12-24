@@ -12,7 +12,7 @@ FlowDroid는 분석 결과를 `TaintPaths` 객체로 만들고, Main.main()은 �
 
 `flows[].path[]`의 각 항목은 jimple 문장과 이를 포함하는 `methodSignature`를 담는다. `source.statement.methodSignature`와 `sink.statement.methodSignature`도 문장을 포함하는 메서드이며, `source.methodSignature`와 `sink.methodSignature`는 FlowDroid가 식별한 시작점과 끝점 메서드다.
 
-`JadxOutput`은 Maven이 준비한 버전의 JADX를 실행한다. 메서드 인라이닝과 내부 클래스 이동을 끄고 JSON으로 내보내 메서드 경계를 보존한다. 디컴파일 결과는 임시 디렉터리에 두고 사용이 끝나면 정리한다.
+`JadxOutput`은 Maven이 준비한 버전의 JADX를 실행한다. APK 파이프라인에서는 매핑 시 지연 생성하고 Verifier·Auditor가 공유한다. 메서드 인라이닝과 내부 클래스 이동을 끄고 JSON으로 내보내 메서드 경계를 보존한다. 디컴파일 결과는 임시 디렉터리에 두고 사용이 끝나면 정리한다.
 
 `JadxMethodIndex`가 `mapping.json`을 읽어 메서드 인덱스를 만든다.
 

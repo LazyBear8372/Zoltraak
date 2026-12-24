@@ -49,7 +49,7 @@ public final class ApkCandidateExtractor {
 
 	private ApkCandidates extractCandidates(Map<String, ClassDef> classes) {
 		Map<String, ClassInfo> apkClasses = new HashMap<>();
-		Set<MethodSignature> calls = new HashSet<>();
+		Map<MethodSignature, Set<MethodSignature>> calls = new HashMap<>();
 		for (ClassDef type : classes.values()) {
 			boolean includeCallSites = !isBundledAndroidLibrary(type.getType());
 			Map<MethodId, Integer> methods = new HashMap<>();
@@ -63,10 +63,12 @@ public final class ApkCandidateExtractor {
 		}
 
 		TypeHierarchy hierarchy = new TypeHierarchy(apkClasses, apiClasses);
-		List<ExternalCall> externalCalls = calls.stream()
-			.map(hierarchy::externalCall)
-			.flatMap(Optional::stream)
-			.distinct()
+		Map<ExternalCall, Set<MethodSignature>> resolved = new HashMap<>();
+		calls.forEach((target, callers) -> hierarchy.externalCall(target)
+			.ifPresent(call -> resolved.computeIfAbsent(call, ignored -> new HashSet<>()).addAll(callers)));
+		List<ExternalCall> externalCalls = resolved.entrySet().stream()
+			.map(entry -> new ExternalCall(entry.getKey().method(), entry.getKey().declarationResolved(),
+				entry.getValue().stream().sorted(SIGNATURE_ORDER).toList()))
 			.sorted(Comparator.comparing(ExternalCall::method, SIGNATURE_ORDER))
 			.toList();
 		return new ApkCandidates(externalCalls, findCallbacks(hierarchy, apkClasses));
@@ -175,7 +177,7 @@ public final class ApkCandidateExtractor {
 		return Map.copyOf(classes);
 	}
 
-	private static void collectCalls(Method method, Set<MethodSignature> calls) {
+	private static void collectCalls(Method method, Map<MethodSignature, Set<MethodSignature>> calls) {
 		var implementation = method.getImplementation();
 		if (implementation == null) {
 			return;
@@ -184,7 +186,7 @@ public final class ApkCandidateExtractor {
 			if (instruction.getOpcode().name().startsWith("INVOKE_")
 				&& instruction instanceof ReferenceInstruction reference
 				&& reference.getReference() instanceof MethodReference target) {
-				calls.add(signatureOf(target));
+				calls.computeIfAbsent(signatureOf(target), ignored -> new HashSet<>()).add(signatureOf(method));
 			}
 		}
 	}
