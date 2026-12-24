@@ -143,3 +143,7 @@ Rules:
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
+
+## 대시보드 완료 수
+
+각 에이전트 노드와 상세 화면에 APK별 완료 수를 표시한다. Identifier는 콜백을 포함한 전체 후보 수 대비 배치 응답의 JSON 및 후보·위치 검증을 통과한 후보 수를 표시한다. XML 파일 저장 완료 수와는 다르다. Verifier는 감사·재검토 및 보고서 저장까지 마친 검토 그룹 수를, Auditor는 감사 루프가 끝난 그룹 수를 표시한다. 재검토 횟수는 그룹 완료 수에 더하지 않고 실패한 그룹은 별도 집계한다. 다음 APK를 시작하면 완료 수를 초기화한다. 현재 검토 단위는 원본 taint 경로가 아닌 메서드 집합별 그룹이다.
