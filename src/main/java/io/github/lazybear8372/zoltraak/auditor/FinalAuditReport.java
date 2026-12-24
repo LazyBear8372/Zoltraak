@@ -39,12 +39,17 @@ public final class FinalAuditReport {
 		var output = new StringBuilder("# Final report\n\n");
 		bullet(output, "status", result.outcome().name());
 		bullet(output, "Vulnerability hypothesis", vulnerabilityType);
-		bullet(output, "Flow", report.flow().file() + " #" + report.flow().number());
+		bullet(output, "Method group", report.flow().file() + " #" + report.flow().number());
 		bullet(output, "Verifier", verifier.id() + " (" + verifier.provider() + "/" + verifier.model() + ")");
 		bullet(output, "Auditor", auditor.toString());
 		bullet(output, "Revision rounds", result.revisions() + " / " + AuditWorkflow.MAX_REVISIONS);
-		bullet(output, "Source", endpoint(flow.source()));
-		bullet(output, "Sink", endpoint(flow.sink()));
+		for (int index = 0; index < flow.sourceSinkPairs().size(); index++) {
+			var pair = flow.sourceSinkPairs().get(index);
+			bullet(output, "Source-sink pair " + (index + 1), endpoint(pair.source()) + " → " + endpoint(pair.sink()));
+			bullet(output, "Source call site", String.valueOf(pair.source()));
+			bullet(output, "Sink call site", String.valueOf(pair.sink()));
+			bullet(output, "Original taint flow numbers", pair.originalFlowNumbers().toString());
+		}
 		output.append("\n## Verifier assessment\n\n");
 		if (report.review() != null) {
 			var review = report.review();
