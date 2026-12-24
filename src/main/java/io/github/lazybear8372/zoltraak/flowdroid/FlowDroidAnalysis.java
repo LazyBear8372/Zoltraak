@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import soot.jimple.Stmt;
 import soot.jimple.infoflow.AbstractInfoflow;
 import soot.jimple.infoflow.InfoflowManager;
@@ -19,6 +20,8 @@ import soot.jimple.infoflow.InfoflowConfiguration.DataFlowSolver;
 import soot.jimple.infoflow.InfoflowConfiguration.PathReconstructionMode;
 import soot.jimple.infoflow.android.SetupApplication;
 import soot.jimple.infoflow.android.SetupApplication.IInPlaceInfoflow;
+import soot.jimple.infoflow.android.callbacks.AndroidCallbackDefinition;
+import soot.jimple.infoflow.android.resources.LayoutFileParser;
 import soot.jimple.infoflow.data.pathBuilders.BatchPathBuilder;
 import soot.jimple.infoflow.data.pathBuilders.DefaultPathBuilderFactory;
 import soot.jimple.infoflow.data.pathBuilders.IAbstractionPathBuilder;
@@ -30,6 +33,7 @@ import soot.jimple.infoflow.results.InfoflowResults;
 import soot.jimple.infoflow.solver.cfg.IInfoflowCFG;
 import soot.jimple.infoflow.sourcesSinks.definitions.ISourceSinkDefinitionProvider;
 import soot.jimple.infoflow.sourcesSinks.definitions.MethodSourceSinkDefinition;
+import soot.jimple.infoflow.sourcesSinks.manager.ISourceSinkManager;
 
 public final class FlowDroidAnalysis {
 	private final Path androidJar;
@@ -96,6 +100,15 @@ public final class FlowDroidAnalysis {
 	static class Application extends SetupApplication {
 		Application(Path androidJar, Path apk) {
 			super(androidJar.toFile(), apk.toFile());
+		}
+
+		@Override
+		protected ISourceSinkManager createSourceSinkManager(LayoutFileParser parser, Set<AndroidCallbackDefinition> callbacks) {
+			var manager = new NullSafeSourceSinkManager(sourceSinkProvider.getSources(), sourceSinkProvider.getSinks(),
+				callbacks, config, parser == null ? null : parser.getUserControlsByID());
+			manager.setAppPackageName(manifest.getPackageName());
+			manager.setResourcePackages(resources.getPackages());
+			return manager;
 		}
 
 		@Override
